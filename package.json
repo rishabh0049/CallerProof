@@ -1,0 +1,35 @@
+{
+  "name": "callerproof-workspace",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "npm run build -w callerproof && npm run build -w callerproof-web",
+    "build:cli": "npm run build -w callerproof",
+    "typecheck": "npm run typecheck -w callerproof && npm run typecheck -w callerproof-web",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "test:security": "vitest run --project security",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "npm run e2e -w callerproof-web",
+    "check": "npm run lint && npm run build && npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@types/node": "^22.20.8",
+    "@vitest/coverage-v8": "^5.1.2",
+    "fast-check": "^5.0.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

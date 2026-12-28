@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.png binary
+package-lock.json linguist-generated=true
+packages/callerproof/schema.json linguist-generated=true

@@ -1,0 +1,24 @@
+node_modules/
+dist/
+.next/
+next-env.d.ts
+out/
+coverage/
+*.tsbuildinfo
+*.tgz
+*.log
+
+# Local CallerProof state
+.callerproof/
+
+# Secrets
+.env
+.env.*
+!.env.example
+env.json
+.npmrc
+
+# Test artefacts
+test-results/
+playwright-report/
+.DS_Store
