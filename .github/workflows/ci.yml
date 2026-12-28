@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Lint, types, build, unit tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24, 26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm run test:unit
+      - run: npm audit --audit-level=high
+
+  sandboxed:
+    name: Integration and security tests (${{ matrix.sandbox }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sandbox: [docker, bubblewrap]
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env:
+          POSTGRES_USER: callerproof
+          POSTGRES_PASSWORD: callerproof
+          POSTGRES_DB: callerproof_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U callerproof" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Use bubblewrap instead of Docker
+        if: matrix.sandbox == 'bubblewrap'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          # Ubuntu blocks unprivileged user namespaces by default.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          echo "DOCKER_HOST=unix:///var/run/absent.sock" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: npm run build:cli
+      - run: npm run test:integration
+        env:
+          CALLERPROOF_TEST_DATABASE_URL: postgres://callerproof:callerproof@localhost:5432/callerproof_test
+      - run: npm run test:security
+      - name: The example reports its two affected consumers
+        working-directory: examples/cookie-upgrade
+        run: |
+          code=0
+          node ../../packages/callerproof/dist/cli/main.js check > result.txt || code=$?
+          cat result.txt
+          test "$code" -eq 1
+          grep -q "2 of 4 consumers affected" result.txt
+
+  dashboard:
+    name: Dashboard end to end
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report
+
+  image:
+    name: Container image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Throwaway values for a stack that lives only for this job.
+      POSTGRES_PASSWORD: ci-only-password
+      CALLERPROOF_DASHBOARD_TOKEN: ci-only-token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker compose up --detach --build --wait --wait-timeout 180
+      - name: Smoke test
+        run: |
+          url=http://127.0.0.1:3000
+          status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          test "$(status $url/healthz)" = 200
+          test "$(status $url/)" = 401
+          test "$(status -H "authorization: Bearer $CALLERPROOF_DASHBOARD_TOKEN" $url/)" = 200
+          test "$(status -H 'host: elsewhere.example' $url/)" = 421
+      - if: failure()
+        run: docker compose logs
