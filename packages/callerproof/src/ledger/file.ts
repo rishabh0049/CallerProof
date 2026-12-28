@@ -1,7 +1,7 @@
 /** Plain JSON files: nothing to set up, easy to upload as a CI artifact. */
 
 import { randomBytes } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseContract } from '../domain/schema.js';
 import type { Contract, Run } from '../domain/types.js';
@@ -16,14 +16,21 @@ const MAX_FILE_BYTES = 32 * 1024 * 1024;
 async function writeAtomic(file: string, data: unknown): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.${randomBytes(4).toString('hex')}.tmp`;
-  await writeFile(temporary, `${JSON.stringify(data, null, 2)}\n`);
+  // "wx" refuses a path that already exists, links included. Runs quote consumer code.
+  await writeFile(temporary, `${JSON.stringify(data, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
   await rename(temporary, file);
 }
 
 async function readJson(file: string): Promise<unknown> {
   try {
-    if ((await stat(file)).size > MAX_FILE_BYTES) return undefined;
-    return JSON.parse(await readFile(file, 'utf8'));
+    // Size and content come from the same open file.
+    const handle = await open(file);
+    try {
+      if ((await handle.stat()).size > MAX_FILE_BYTES) return undefined;
+      return JSON.parse(await handle.readFile('utf8'));
+    } finally {
+      await handle.close();
+    }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
       log.warn('readJson', 'Skipping an unreadable file', { file, error: errorMessage(error) });

@@ -31,7 +31,10 @@ export function detectRunner(command: readonly string[], scripts: Record<string,
   if (/(?:^|[\s/])vitest(?:\s|$)/.test(text)) return 'vitest';
   if (/(?:^|[\s/])jest(?:\s|$)/.test(text)) return 'jest';
   if (/(?:^|[\s/])mocha(?:\s|$)/.test(text)) return 'mocha';
-  if (/(?:^|\s)node\s(?:.*\s)?--test(?:\s|=|$)/.test(text)) return 'node';
+  // Word by word: the equivalent single pattern backtracks on long scripts.
+  const words = text.split(/\s+/);
+  const node = words.indexOf('node');
+  if (node >= 0 && words.slice(node + 1).some((word) => /^--test(?:=|$)/.test(word))) return 'node';
   return 'unknown';
 }
 

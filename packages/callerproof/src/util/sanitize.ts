@@ -56,15 +56,18 @@ export function mdText(text: string, max = 400): string {
 
 /** A table cell holding a code span; pipes would split the row. */
 export function mdCell(text: string, max = 120): string {
-  return mdCode(text, max).replace(/\|/g, '\\|');
+  // Backslashes already before a pipe would cancel the escape.
+  return mdCode(text, max).replace(/\\*\|/g, '\\|');
 }
 
 /** Turn an arbitrary name into a safe single path segment. */
 export function slug(name: string): string {
-  const out = name
-    .replace(/^@/, '')
-    .replace(/[^A-Za-z0-9._-]+/g, '-')
-    .replace(/^[.-]+|[.-]+$/g, '')
-    .slice(0, 100);
-  return out || 'unnamed';
+  const safe = name.replace(/^@/, '').replace(/[^A-Za-z0-9._-]+/g, '-');
+  // Trimmed by hand: a pattern anchored at the end backtracks on long input.
+  const edge = (index: number) => safe[index] === '.' || safe[index] === '-';
+  let start = 0;
+  let end = safe.length;
+  while (start < end && edge(start)) start++;
+  while (end > start && edge(end - 1)) end--;
+  return safe.slice(start, end).slice(0, 100) || 'unnamed';
 }
