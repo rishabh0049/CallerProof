@@ -1,0 +1,282 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "library": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "path": {
+          "default": ".",
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 214,
+          "pattern": "^(?:@[a-z0-9~][a-z0-9-._~]*\\/)?[a-z0-9~][a-z0-9-._~]*$"
+        },
+        "build": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "baseline": {
+          "default": "npm:latest",
+          "type": "string",
+          "pattern": "^(npm:[A-Za-z0-9][A-Za-z0-9.+_-]*|path:.+)$"
+        },
+        "candidate": {
+          "type": "string",
+          "pattern": "^(npm:[A-Za-z0-9][A-Za-z0-9.+_-]*|path:.+)$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "consumers": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._@/-]{0,99}$"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "git": {
+                    "type": "string"
+                  },
+                  "ref": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$"
+                  },
+                  "dir": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "git"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "build": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "test": {
+            "default": [
+              "npm",
+              "test"
+            ],
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "report": {
+            "default": "auto",
+            "type": "string",
+            "enum": [
+              "auto",
+              "tap",
+              "jest-json",
+              "exit-code"
+            ]
+          },
+          "env": {
+            "default": {},
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[A-Z_][A-Z0-9_]*$"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "source"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "runs": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "baseline": {
+          "default": 2,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "concurrency": {
+          "default": 2,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        }
+      },
+      "additionalProperties": false
+    },
+    "sandbox": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "kind": {
+          "default": "auto",
+          "type": "string",
+          "enum": [
+            "auto",
+            "docker",
+            "bwrap"
+          ]
+        },
+        "image": {
+          "default": "node:24-bookworm-slim",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._/:@-]*$"
+        },
+        "memoryMb": {
+          "default": 2048,
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 32768
+        },
+        "cpus": {
+          "default": 2,
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 32
+        },
+        "timeoutSeconds": {
+          "default": 600,
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 3600
+        },
+        "installScripts": {
+          "default": false,
+          "type": "boolean"
+        },
+        "registry": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "additionalProperties": false
+    },
+    "memory": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "provider": {
+          "default": "none",
+          "type": "string",
+          "enum": [
+            "none",
+            "meko"
+          ]
+        },
+        "url": {
+          "default": "http://127.0.0.1:7777/mcp",
+          "type": "string",
+          "format": "uri"
+        },
+        "datapack": {
+          "type": "string",
+          "maxLength": 100
+        }
+      },
+      "additionalProperties": false
+    },
+    "investigator": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "provider": {
+          "default": "none",
+          "type": "string",
+          "enum": [
+            "none",
+            "gemini",
+            "anthropic",
+            "openai-compatible"
+          ]
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "baseUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "maxCalls": {
+          "default": 10,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "sendSource": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ledger": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "kind": {
+          "default": "file",
+          "type": "string",
+          "enum": [
+            "file",
+            "postgres"
+          ]
+        },
+        "dir": {
+          "default": ".callerproof",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
