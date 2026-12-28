@@ -46,7 +46,7 @@ jobs:
         sandbox: [docker, bubblewrap]
     services:
       postgres:
-        image: postgres:17-bookworm
+        image: postgres:19-bookworm
         env:
           POSTGRES_USER: callerproof
           POSTGRES_PASSWORD: callerproof

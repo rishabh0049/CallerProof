@@ -29,7 +29,7 @@ The integration and security tests are skipped when no sandbox works, so check t
 PostgreSQL tests run when `CALLERPROOF_TEST_DATABASE_URL` points at an empty database you can write to:
 
 ```sh
-docker run --rm -d -p 127.0.0.1:5439:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17-bookworm
+docker run --rm -d -p 127.0.0.1:5439:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:19-bookworm
 CALLERPROOF_TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5439/postgres npm run test:integration
 ```
 
