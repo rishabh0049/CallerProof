@@ -1,0 +1,38 @@
+name: Release
+
+# Publishes to npm when a GitHub release is published. Uses npm trusted
+# publishing: there is no long-lived token, and provenance is attached.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          # No shared cache in a job that can publish.
+          package-manager-cache: false
+      - name: The tag matches the package version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: test "$TAG" = "v$(node -p "require('./packages/callerproof/package.json').version")"
+      # Dependency install scripts must not run in a job that can publish.
+      - run: npm ci --ignore-scripts
+      - run: npm run build:cli
+      - run: npm run test:unit
+      - run: npm publish --workspace callerproof --access public
