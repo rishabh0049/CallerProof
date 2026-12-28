@@ -1,0 +1,154 @@
+/** Decide whether two replays of the same call behaved differently, and how. */
+
+import { createHash } from 'node:crypto';
+import { canonical } from './codec.js';
+import { exportName } from './format.js';
+import type { CallRecord, ChangeKind, Divergence, Encoded, Outcome, Severity } from './types.js';
+
+export interface Replayed {
+  outcome: Outcome;
+  argsAfter?: Encoded[] | undefined;
+}
+
+const fails = (outcome: Outcome) =>
+  outcome.type === 'throw' ||
+  outcome.type === 'reject' ||
+  outcome.type === 'load_error' ||
+  outcome.type === 'crash';
+
+export function fingerprint(replayed: Replayed): string {
+  return canonical([
+    replayed.outcome.type,
+    replayed.outcome.value ?? null,
+    replayed.argsAfter ?? null,
+  ]);
+}
+
+function shape(value: Encoded | undefined): string {
+  if (value === undefined || value === null) return String(value);
+  if (Array.isArray(value)) return 'array';
+  if (typeof value !== 'object') return typeof value;
+  const { $ } = value as { $: string };
+  if ($ === 'number') return 'number';
+  if ($ === 'digest') return 'string';
+  if ($ === 'instance') return `instance:${String((value as { class?: unknown }).class)}`;
+  return $;
+}
+
+export function classify(before: Replayed, after: Replayed): ChangeKind | undefined {
+  if (fingerprint(before) === fingerprint(after)) return undefined;
+  const { outcome: old } = before;
+  const { outcome: next } = after;
+  if (next.type === 'missing') return 'removed';
+  if (next.type === 'timeout') return 'timeout';
+  if (next.type === 'crash') return 'crashed';
+  if (!fails(old) && fails(next)) return 'now_throws';
+  if (fails(old) && !fails(next)) return 'no_longer_throws';
+  if (fails(old) && fails(next)) return 'error_changed';
+  if (old.type !== next.type) return 'type_changed';
+  if (canonical(old.value ?? null) === canonical(next.value ?? null)) return 'mutation_changed';
+  if (shape(old.value) !== shape(next.value)) return 'type_changed';
+  return 'value_changed';
+}
+
+export function severityOf(kind: ChangeKind, before: Outcome, after: Outcome): Severity {
+  switch (kind) {
+    case 'removed':
+    case 'now_throws':
+    case 'type_changed':
+    case 'crashed':
+    case 'timeout':
+      return 'breaking';
+    case 'error_changed': {
+      // A different error class breaks `instanceof` and name checks.
+      const name = (o: Outcome) => (o.value as { name?: unknown } | undefined)?.name;
+      return name(before) === name(after) ? 'minor' : 'changed';
+    }
+    case 'value_changed':
+    case 'no_longer_throws':
+    case 'mutation_changed':
+      return 'changed';
+  }
+}
+
+/**
+ * The change two runs of the new version agree on, when their results differ (an
+ * error message with a timestamp in it, say). Undefined when they agree on
+ * nothing that can be reported.
+ */
+export function commonChange(
+  before: Replayed,
+  after: Replayed,
+  again: Replayed,
+): Replayed | undefined {
+  const kind = classify(before, after);
+  const { type, value } = after.outcome;
+  if (!kind || kind !== classify(before, again) || type !== again.outcome.type) return undefined;
+  if (kind === 'value_changed' || kind === 'mutation_changed') return undefined;
+  if (shape(value) !== shape(again.outcome.value)) return undefined;
+  if (value === undefined) return { outcome: { type } };
+  const name = (item: Encoded | undefined) => (item as { name?: string } | undefined)?.name;
+  if (shape(value) !== 'error') return { outcome: { type, value: { $: 'unstable' } } };
+  if (name(value) !== name(again.outcome.value)) return undefined;
+  const message = '(differs from run to run)';
+  return { outcome: { type, value: { $: 'error', name: name(value), message } } };
+}
+
+/** Record ids differ on every run, so they are no part of a change's identity. */
+function withoutRefIds(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutRefIds);
+  if (value === null || typeof value !== 'object') return value;
+  if ((value as { $?: unknown }).$ === 'ref') return { $: 'ref' };
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutRefIds(item)]));
+}
+
+export function divergenceId(library: string, call: CallRecord, after: Replayed): string {
+  const identity = canonical([
+    library,
+    call.entry,
+    call.kind,
+    call.path,
+    withoutRefIds(call.args),
+    fingerprint({ outcome: call.outcome, argsAfter: call.argsAfter }),
+    fingerprint(after),
+  ]);
+  return createHash('sha256').update(identity).digest('hex').slice(0, 16);
+}
+
+export function makeDivergence(input: {
+  library: string;
+  consumer: string;
+  call: CallRecord;
+  before: Replayed;
+  after: Replayed;
+  kind: ChangeKind;
+}): Divergence {
+  const { library, consumer, call, before, after, kind } = input;
+  return {
+    id: divergenceId(library, call, after),
+    kind,
+    severity: severityOf(kind, before.outcome, after.outcome),
+    consumer,
+    entry: call.entry,
+    export: exportName(call.path),
+    at: call.at,
+    call,
+    before: before.outcome,
+    after: after.outcome,
+    ...(kind === 'mutation_changed' && {
+      argsAfter: { before: before.argsAfter, after: after.argsAfter },
+    }),
+  };
+}
+
+export const CHANGE_LABELS: Record<ChangeKind, string> = {
+  removed: 'export removed',
+  now_throws: 'now throws',
+  no_longer_throws: 'no longer throws',
+  error_changed: 'throws a different error',
+  type_changed: 'result type changed',
+  value_changed: 'result changed',
+  mutation_changed: 'argument mutation changed',
+  crashed: 'crashes the process',
+  timeout: 'never settles',
+};
