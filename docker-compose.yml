@@ -1,0 +1,42 @@
+# Dashboard and PostgreSQL. Copy .env.example to .env and set the two secrets.
+name: callerproof
+
+services:
+  postgres:
+    image: postgres:17-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+    environment:
+      POSTGRES_DB: callerproof
+      POSTGRES_USER: callerproof
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      # Loopback only, so that the command line tool on this machine can write runs.
+      - "127.0.0.1:${CALLERPROOF_DB_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U callerproof -d callerproof"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  dashboard:
+    build: .
+    environment:
+      DATABASE_URL: postgres://callerproof:${POSTGRES_PASSWORD}@postgres:5432/callerproof
+      CALLERPROOF_DASHBOARD_TOKEN: ${CALLERPROOF_DASHBOARD_TOKEN:?set CALLERPROOF_DASHBOARD_TOKEN in .env}
+      CALLERPROOF_DASHBOARD_HOSTS: ${CALLERPROOF_DASHBOARD_HOSTS:-localhost,127.0.0.1}
+    ports:
+      - "127.0.0.1:${CALLERPROOF_DASHBOARD_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
