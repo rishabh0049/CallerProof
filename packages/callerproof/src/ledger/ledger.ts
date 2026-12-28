@@ -1,0 +1,41 @@
+/** The system of record for runs and for the usage each consumer published. */
+
+import type { Contract, Run } from '../domain/types.js';
+
+export interface RunSummary {
+  id: string;
+  createdAt: string;
+  library: Run['library'];
+  mode: Run['mode'];
+  verdict: Run['verdict'];
+  consumers: number;
+  changes: number;
+}
+
+export interface Ledger {
+  saveRun(run: Run): Promise<void>;
+  getRun(id: string): Promise<Run | undefined>;
+  /** Newest first. */
+  listRuns(limit?: number): Promise<RunSummary[]>;
+  /** Replaces the previous contract for the same library and consumer. */
+  saveContract(contract: Contract): Promise<void>;
+  listContracts(library?: string): Promise<Contract[]>;
+  close(): Promise<void>;
+}
+
+export const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function summarize(run: Run): RunSummary {
+  return {
+    id: run.id,
+    createdAt: run.createdAt,
+    library: run.library,
+    mode: run.mode,
+    verdict: run.verdict,
+    consumers: run.consumers.length,
+    changes: run.consumers.reduce(
+      (total, consumer) => total + consumer.divergences.filter((d) => !d.accepted).length,
+      0,
+    ),
+  };
+}
