@@ -98,7 +98,8 @@ function gemini(settings: Config['investigator'], env: NodeJS.ProcessEnv): Model
               ],
             },
             contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: 'application/json' },
+            // Enforced by the API: asked for in words alone, the JSON is sometimes malformed.
+            generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema },
           },
         ),
       );
