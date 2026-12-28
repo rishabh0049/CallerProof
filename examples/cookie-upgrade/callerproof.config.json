@@ -1,0 +1,13 @@
+{
+  "library": {
+    "name": "cookie",
+    "baseline": "npm:0.6.0",
+    "candidate": "npm:0.7.0"
+  },
+  "consumers": [
+    { "name": "session-service", "source": { "path": "consumers/session-service" } },
+    { "name": "preferences-api", "source": { "path": "consumers/preferences-api" } },
+    { "name": "experiment-tracker", "source": { "path": "consumers/experiment-tracker" } },
+    { "name": "status-page", "source": { "path": "consumers/status-page" } }
+  ]
+}

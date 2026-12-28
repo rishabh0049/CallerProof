@@ -1,0 +1,11 @@
+{
+  "name": "status-page",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "cookie": "0.6.0"
+  }
+}
