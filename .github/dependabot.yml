@@ -14,6 +14,14 @@ updates:
       # The types follow the oldest Node.js release the package supports.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+  # The examples depend on old releases on purpose, to show what upgrading breaks.
+  - package-ecosystem: npm
+    directories: ["/examples/cookie-upgrade/consumers/*"]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    ignore:
+      - dependency-name: cookie
   - package-ecosystem: github-actions
     directory: /
     schedule:
