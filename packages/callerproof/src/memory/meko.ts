@@ -212,7 +212,7 @@ export class MekoMemory implements Memory {
       recordedAt: contract.recordedAt,
     };
     await this.addMessage(conversation, {
-      input: `${contract.consumer} uses ${contract.library}@${contract.libraryVersion} (${contract.calls.length} calls)`,
+      input: `${contract.consumer} uses ${contract.library}@${contract.libraryVersion} (${contract.calls.length} ${contract.calls.length === 1 ? 'call' : 'calls'})`,
       output: JSON.stringify(ref),
       seed: stored.content_hash,
     });
