@@ -76,6 +76,17 @@ test('has no detectable accessibility violations, light or dark', async ({ page 
   }
 });
 
+test('fits a phone without scrolling the page sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ['/', `/runs/${RUN_ID}`, '/dependencies']) {
+    await page.goto(path);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow, path).toBe(0);
+  }
+});
+
 test('sends a strict policy with a fresh nonce', async ({ request }) => {
   const first = (await request.get('/')).headers();
   const second = (await request.get('/')).headers();

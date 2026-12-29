@@ -18,9 +18,9 @@ const INTENT: Record<Explanation['likelyIntent'], string> = {
   unknown: 'Intent unclear',
 };
 
-function Explain({ value }: { value: Explanation }) {
+function Explain({ value, about }: { value: Explanation; about: string }) {
   return (
-    <section className="explanation" aria-label="Explanation">
+    <section className="explanation" aria-label={`Explanation of ${about}`}>
       <p className="explanation-source">
         {value.source === 'memory' ? 'Recalled from shared memory' : `Written by ${value.model}`} ·{' '}
         {INTENT[value.likelyIntent]} · check it against the evidence below
@@ -95,7 +95,7 @@ function Evidence({ change, run }: { change: Divergence; run: Run }) {
           <summary>
             Reproduction script
             <span className="muted">
-              {change.repro.proven ? ' · verified on both versions' : ' · not verified'}
+              {change.repro.proven ? ' · verified on both versions' : ' · not run'}
             </span>
           </summary>
           <pre>{safe(change.repro.script, 20_000)}</pre>
@@ -124,7 +124,9 @@ export function ChangeCard({ group, run }: { group: ChangeGroup; run: Run }) {
           {plural(group.calls.length, 'recorded call')}
         </p>
       </header>
-      {group.explanation && <Explain value={group.explanation} />}
+      {group.explanation && (
+        <Explain value={group.explanation} about={`${safe(group.export, 120)} ${group.label}`} />
+      )}
       <ol className="evidence">
         {group.calls.slice(0, SHOWN).map((change) => (
           <Evidence key={`${change.consumer}:${change.id}`} change={change} run={run} />

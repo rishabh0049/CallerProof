@@ -1,7 +1,10 @@
 import {
+  acceptedChanges,
+  type ConsumerResult,
   candidateLabel,
   groupChanges,
   headline,
+  memorySummary,
   plural,
   RUN_ID,
   type Run,
@@ -11,11 +14,22 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ChangeCard } from '@/components/change';
+import { Scroll } from '@/components/scroll';
 import { Verdict } from '@/components/verdict';
 import { formatDate, safe } from '@/lib/format';
 import { ledger } from '@/lib/ledger';
 
 export const metadata: Metadata = { title: 'Run' };
+
+/** The consumers no test would have warned about. */
+const silent = (consumer: ConsumerResult) =>
+  consumer.verdict === 'changed' && consumer.tests?.ran === true;
+
+function testText({ tests }: ConsumerResult): string {
+  if (!tests?.ran) return 'not run';
+  if (tests.newlyFailing.length) return `${tests.newlyFailing.length} newly failing`;
+  return 'pass as before';
+}
 
 function Summary({ run, changes }: { run: Run; changes: number }) {
   const count = (...verdicts: string[]) =>
@@ -23,6 +37,7 @@ function Summary({ run, changes }: { run: Run; changes: number }) {
   const replayed = run.consumers.reduce((sum, consumer) => sum + consumer.capture.replayed, 0);
   const tiles = [
     ['Consumers affected', `${count('broken', 'changed')} of ${run.consumers.length}`],
+    ['Affected while tests pass', String(run.consumers.filter(silent).length)],
     ['Behaviour changes', String(changes)],
     ['Calls replayed', String(replayed)],
     ['Not verified', String(count('inconclusive', 'unexercised'))],
@@ -46,7 +61,8 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   if (!run) notFound();
 
   const groups = groupChanges(run);
-  const accepted = run.consumers.flatMap((c) => c.divergences.filter((d) => d.accepted)).length;
+  const accepted = acceptedChanges(run);
+  const remembered = memorySummary(run);
   const surface = run.surface.filter((change) => change.change !== 'added');
   const added = run.surface.length - surface.length;
 
@@ -79,13 +95,12 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
 
       <Summary run={run} changes={groups.length} />
 
+      {remembered && <p className="card shared">{safe(remembered, 400)}</p>}
+
       <section aria-labelledby="changes">
         <h2 id="changes">Behaviour changes</h2>
         {groups.length === 0 && (
-          <p className="card empty muted">
-            No unaccepted behaviour change was proven.
-            {accepted > 0 && ` ${plural(accepted, 'change')} previously accepted.`}
-          </p>
+          <p className="card empty muted">No unaccepted behaviour change was proven.</p>
         )}
         {groups.map((group) => (
           <ChangeCard
@@ -96,14 +111,31 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         ))}
       </section>
 
+      {accepted.length > 0 && (
+        <section aria-labelledby="accepted">
+          <h2 id="accepted">Accepted as intended</h2>
+          <ul className="card accepted">
+            {accepted.map((group) => (
+              <li key={`${group.export}#${group.label}#${group.reason}`}>
+                <code>{safe(group.export, 120)}</code> {group.label} ·{' '}
+                {group.consumers.map((name) => safe(name, 80)).join(', ')} ·{' '}
+                {plural(group.calls, 'call')}
+                <p className="muted">{safe(group.reason, 500)}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section aria-labelledby="consumers">
         <h2 id="consumers">Consumers</h2>
-        <div className="card scroll">
-          <table>
+        <Scroll label="Results by consumer">
+          <table className="stack">
             <thead>
               <tr>
                 <th scope="col">Result</th>
                 <th scope="col">Consumer</th>
+                <th scope="col">Tests</th>
                 <th scope="col">Why</th>
                 <th scope="col" className="number">
                   Replayed
@@ -120,11 +152,14 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             <tbody>
               {run.consumers.map((consumer) => (
                 <tr key={consumer.name}>
-                  <td>
+                  <td data-label="Result">
                     <Verdict value={consumer.verdict} />
                   </td>
-                  <td>{safe(consumer.name, 120)}</td>
-                  <td className="wrap">
+                  <td className="name" data-label="Consumer">
+                    <span>{safe(consumer.name, 120)}</span>
+                  </td>
+                  <td data-label="Tests">{testText(consumer)}</td>
+                  <td className="wrap" data-label="Why">
                     {consumer.reasons.map((reason) => safe(reason, 600)).join(' · ') || (
                       <span className="muted">No change observed</span>
                     )}
@@ -144,15 +179,17 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
                       </details>
                     )}
                   </td>
-                  <td className="number">
+                  <td className="number" data-label="Replayed">
                     {consumer.capture.replayed} / {consumer.capture.recorded}
                   </td>
-                  <td className="number">{consumer.capture.unreproducible}</td>
+                  <td className="number" data-label="Not reproducible">
+                    {consumer.capture.unreproducible}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </Scroll>
       </section>
 
       {(surface.length > 0 || added > 0) && (
@@ -160,7 +197,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           <h2 id="surface">Public API</h2>
           {added > 0 && <p className="muted">{plural(added, 'export')} added.</p>}
           {surface.length > 0 && (
-            <div className="card scroll">
+            <Scroll label="Changed exports">
               <table>
                 <thead>
                   <tr>
@@ -183,7 +220,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
                   ))}
                 </tbody>
               </table>
-            </div>
+            </Scroll>
           )}
         </section>
       )}

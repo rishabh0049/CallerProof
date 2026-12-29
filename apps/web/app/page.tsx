@@ -1,6 +1,7 @@
 import { plural } from 'callerproof/ledger';
 import Link from 'next/link';
 import { LibraryFilter } from '@/components/filter';
+import { Scroll } from '@/components/scroll';
 import { Verdict } from '@/components/verdict';
 import { ago, first, formatDate, safe } from '@/lib/format';
 import { ledger } from '@/lib/ledger';
@@ -33,10 +34,14 @@ export default async function Runs({
   return (
     <>
       <h1>Runs</h1>
+      <p className="lede">
+        Which consumers a library change breaks, found before it is merged by replaying the calls
+        they really make.
+      </p>
       {libraries.length > 1 && (
         <LibraryFilter libraries={libraries} selected={selected} path="/" all="All libraries" />
       )}
-      <div className="card scroll">
+      <Scroll label="Runs">
         <table>
           <caption className="visually-hidden">{plural(runs.length, 'run')}, newest first</caption>
           <thead>
@@ -45,7 +50,7 @@ export default async function Runs({
               <th scope="col">Library</th>
               <th scope="col">Compared</th>
               <th scope="col" className="number">
-                Consumers
+                Affected
               </th>
               <th scope="col" className="number">
                 Changes
@@ -69,7 +74,10 @@ export default async function Runs({
                     {run.library.workingCopy ? 'working copy' : safe(run.library.candidate, 60)}
                   </code>
                 </td>
-                <td className="number">{run.consumers}</td>
+                <td className="number">
+                  {run.affected === undefined ? '' : `${run.affected} of `}
+                  {run.consumers}
+                </td>
                 <td className="number">{run.changes}</td>
                 <td className="muted">{run.mode === 'check' ? 'Full check' : 'From contracts'}</td>
                 <td className="muted">
@@ -81,7 +89,7 @@ export default async function Runs({
             ))}
           </tbody>
         </table>
-      </div>
+      </Scroll>
     </>
   );
 }

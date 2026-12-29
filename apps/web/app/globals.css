@@ -211,6 +211,8 @@ main {
 }
 .scroll {
   overflow-x: auto;
+  /* Holds the visually hidden text inside, which would otherwise widen the page. */
+  position: relative;
 }
 table {
   width: 100%;
@@ -242,6 +244,65 @@ tbody tr:last-child > * {
 .wrap {
   min-width: 220px;
   white-space: normal;
+}
+/* Short names never break; a very long one wraps instead of pushing columns away. */
+.name > span {
+  display: inline-block;
+  width: max-content;
+  max-width: 240px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.lede {
+  margin: -8px 0 16px;
+  color: var(--ink-2);
+  max-width: 70ch;
+}
+.accepted {
+  margin: 0;
+  padding: 12px 16px 12px 32px;
+}
+.accepted p {
+  margin: 2px 0 8px;
+}
+.shared {
+  margin: 16px 0 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--good);
+}
+
+/* On a phone each consumer reads as a block, so no column is off screen. */
+@media (max-width: 640px) {
+  .stack thead {
+    display: none;
+  }
+  .stack tr {
+    display: block;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .stack td {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    max-width: none;
+    min-width: 0;
+    padding: 3px 14px;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+  }
+  .stack td::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--ink-2);
+    text-align: left;
+  }
+  .stack td.wrap {
+    flex-direction: column;
+    gap: 2px;
+    text-align: left;
+  }
 }
 .row-link {
   color: inherit;
@@ -433,6 +494,13 @@ summary {
 }
 .matrix th.column {
   text-align: center;
+}
+/* With many consumers, the export stays in view while they scroll past. */
+.matrix th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface);
 }
 .matrix td.heat {
   min-width: 72px;

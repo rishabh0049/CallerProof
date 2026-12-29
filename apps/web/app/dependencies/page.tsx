@@ -2,6 +2,7 @@ import { describeCall, describeOutcome, plural } from 'callerproof/ledger';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { LibraryFilter } from '@/components/filter';
+import { Scroll } from '@/components/scroll';
 import { first, formatDate, safe } from '@/lib/format';
 import { ledger } from '@/lib/ledger';
 import { dependencyMatrix, HEAT_STEPS, type Row } from '@/lib/matrix';
@@ -14,7 +15,7 @@ function Calls({ row, library }: { row: Row; library: string }) {
       <h2 id="calls">
         Calls to <code>{safe(row.export, 120)}</code>
       </h2>
-      <div className="card scroll">
+      <Scroll label="Calls to this export">
         <table>
           <thead>
             <tr>
@@ -41,7 +42,7 @@ function Calls({ row, library }: { row: Row; library: string }) {
             )}
           </tbody>
         </table>
-      </div>
+      </Scroll>
     </section>
   );
 }
@@ -87,7 +88,7 @@ export default async function Dependencies({
         an export to see them.
       </p>
 
-      <div className="card scroll">
+      <Scroll label="Calls by export and consumer">
         <table className="matrix">
           <thead>
             <tr>
@@ -133,7 +134,7 @@ export default async function Dependencies({
             ))}
           </tbody>
         </table>
-      </div>
+      </Scroll>
       <p className="legend muted">
         Fewer
         {Array.from({ length: HEAT_STEPS }, (_, index) => index + 1).map((step) => (
@@ -146,7 +147,7 @@ export default async function Dependencies({
 
       <section aria-labelledby="contracts">
         <h2 id="contracts">Contracts</h2>
-        <div className="card scroll">
+        <Scroll label="Contract table">
           <table>
             <thead>
               <tr>
@@ -173,7 +174,7 @@ export default async function Dependencies({
               ))}
             </tbody>
           </table>
-        </div>
+        </Scroll>
       </section>
     </>
   );
