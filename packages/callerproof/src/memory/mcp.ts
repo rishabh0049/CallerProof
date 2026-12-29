@@ -9,6 +9,34 @@ import { VERSION } from '../version.js';
 
 const TIMEOUT_MS = 30_000;
 const MAX_REPLY_BYTES = 16 * 1024 * 1024;
+const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]'];
+const MEKO_CLOUD = 'mcp.mekodata.ai';
+
+/**
+ * The address comes from a file in the repository being checked, and a Meko Cloud
+ * key opens the whole account. So the key goes only to this machine, to Meko
+ * Cloud, or to a server the user's own environment names.
+ */
+export function memoryTarget(
+  configured: string,
+  env: NodeJS.ProcessEnv,
+): { url: string; token: string | undefined } {
+  const chosen = env.MEKO_URL?.trim();
+  const url = chosen || configured;
+  const token = env.MEKO_API_KEY?.trim() || undefined;
+  const target = URL.parse(url);
+  if (!target || !/^https?:$/.test(target.protocol)) {
+    throw new CallerProofError('MEKO_URL is not an http or https address');
+  }
+  const trusted = LOOPBACK.includes(target.hostname) || target.hostname === MEKO_CLOUD;
+  if (token && !chosen && !trusted) {
+    throw new CallerProofError(
+      `Not sending MEKO_API_KEY to ${target.host}, which only the configuration file names`,
+      { hint: 'If you trust that server, set MEKO_URL to the same address.' },
+    );
+  }
+  return { url, token };
+}
 
 export interface ToolCaller {
   call(name: string, args: Record<string, unknown>): Promise<unknown>;
@@ -40,7 +68,7 @@ export function parseReply(name: string, result: unknown): unknown {
 
 export async function connectMcp(url: string, token: string | undefined): Promise<ToolCaller> {
   const target = new URL(url);
-  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname);
+  const local = LOOPBACK.includes(target.hostname);
   if (target.protocol !== 'https:' && !local && token) {
     throw new CallerProofError(
       `Refusing to send the memory token over plain HTTP to ${target.host}`,
@@ -53,7 +81,11 @@ export async function connectMcp(url: string, token: string | undefined): Promis
   const transport = new StreamableHTTPClientTransport(target, {
     requestInit: {
       redirect: 'error',
-      ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
+      headers: {
+        // Meko Cloud refuses requests that do not say who is calling.
+        'user-agent': `callerproof/${VERSION}`,
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
     },
   });
   try {

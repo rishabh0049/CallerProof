@@ -8,13 +8,14 @@ import type { Accepted } from '../domain/accept.js';
 import { diffSurface } from '../domain/surface.js';
 import { compareRuns, needsConfirmation } from '../domain/test-compare.js';
 import type { CallRecord, ConsumerResult, Contract, Divergence, Run } from '../domain/types.js';
-import { judge, worstVerdict } from '../domain/verdict.js';
+import { judge, runVerdict } from '../domain/verdict.js';
 import { plural } from '../report/view.js';
 import { runTests, type TestRun } from '../runner/run-tests.js';
 import { CallerProofError, errorMessage } from '../util/errors.js';
 import { log } from '../util/log.js';
+import { redact } from '../util/redact.js';
 import { cloneTree, readUntrusted, removeTree } from '../util/safefs.js';
-import { slug } from '../util/sanitize.js';
+import { clean, slug } from '../util/sanitize.js';
 import { VERSION } from '../version.js';
 import { readPackageJson } from '../workspace/entries.js';
 import {
@@ -93,16 +94,28 @@ export async function prepareVersions(
   }
   const name = assertPackageName(found);
 
-  const pack = (spec: string | undefined, label: string): Promise<string> => {
+  // Packing never runs lifecycle scripts, so a build that lives in one is run here.
+  const buildFor = async (dir: string): Promise<string[] | undefined> => {
+    if (config.library.build) return config.library.build;
+    const scripts = (await readPackageJson(dir))?.scripts ?? {};
+    const script = ['prepare', 'prepack'].find((item) =>
+      /\b(tsc|tsup|rollup|esbuild|babel|unbuild|vite|swc|webpack|build)\b/.test(
+        scripts[item] ?? '',
+      ),
+    );
+    return script ? ['npm', 'run', script] : undefined;
+  };
+
+  const pack = async (spec: string | undefined, label: string): Promise<string> => {
     if (spec === undefined) {
-      return packDirectory(session, { dir: libraryDir, build: config.library.build, label });
+      return packDirectory(session, { dir: libraryDir, build: await buildFor(libraryDir), label });
     }
     if (spec.startsWith('npm:')) {
       return packFromRegistry(session, { name, spec: spec.slice(4), label });
     }
     if (spec.startsWith('path:')) {
       const dir = path.resolve(baseDir, spec.slice(5));
-      return packDirectory(session, { dir, build: config.library.build, label });
+      return packDirectory(session, { dir, build: await buildFor(dir), label });
     }
     throw new CallerProofError(
       `Unknown version "${spec}". Use "npm:<version>" or "path:<directory>".`,
@@ -145,6 +158,8 @@ async function inParallel<T, R>(
 
 interface ConsumerOutcome {
   result: ConsumerResult;
+  /** From its package.json, which is what `callerproof record` calls it. */
+  packageName?: string | undefined;
   /** Every call seen, which shows what the consumer depends on. */
   records: CallRecord[];
   /** The subset that replays reliably, which is worth publishing. */
@@ -173,6 +188,25 @@ async function callSites(
       );
   }
   return sources;
+}
+
+/** An npm script that is not there, or npm's placeholder, means there is nothing to run. */
+export function missingTests(
+  command: readonly string[],
+  scripts: Record<string, string>,
+): string | undefined {
+  const own = command.includes('--') ? command.slice(0, command.indexOf('--')) : command;
+  // A flag may point npm at another package's scripts, so make no claim then.
+  if (own.some((part) => part.startsWith('-'))) return undefined;
+  const [tool, verb, name] = own;
+  const script = verb === 'test' || verb === 't' ? 'test' : verb === 'run' ? name : undefined;
+  if (tool !== 'npm' || !script) return undefined;
+  const body = scripts[script];
+  if (body === undefined) return `it has no "${script}" script; set "test" for this consumer`;
+  if (body.includes('no test specified')) {
+    return `its "${script}" script is npm's placeholder, so there are no tests to run`;
+  }
+  return undefined;
 }
 
 async function checkConsumer(
@@ -208,13 +242,34 @@ async function checkConsumer(
     },
   });
 
+  /** It built with the current release and does not with the change. */
+  const buildBroken = (output: string): ConsumerOutcome => {
+    const outcome = inconclusive('');
+    outcome.result.verdict = 'broken';
+    outcome.result.reasons = ['its build fails only with the new version'];
+    outcome.result.capture.reason = 'the build fails';
+    outcome.result.tests = {
+      ran: true,
+      format: 'exit-code',
+      total: 0,
+      newlyFailing: ['(build)'],
+      flaky: [],
+      alreadyFailing: [],
+      output: redact(output).slice(-4000),
+    };
+    return outcome;
+  };
+
   try {
     step('installing');
     const source = path.join(workdir, 'source');
     await mkdir(source, { recursive: true });
     await fetchSource(session, consumer, options.baseDir, source);
     await installConsumer(session, source);
-    const scripts = (await readPackageJson(source))?.scripts ?? {};
+    const manifest = await readPackageJson(source);
+    const scripts = manifest?.scripts ?? {};
+    const untestable = missingTests(consumer.test, scripts);
+    if (untestable) return inconclusive(untestable);
     const copies = await findPackageCopies(source, name);
     if (copies.length === 0) return inconclusive(`it does not install ${name}`);
 
@@ -248,7 +303,22 @@ async function checkConsumer(
           env: consumer.env,
           timeoutMs: session.timeoutMs,
         });
-        if (build.code !== 0) return inconclusive(`its build fails with ${version}`);
+        if (build.code === 0) continue;
+        if (root === source || build.timedOut) {
+          return inconclusive(`its build fails with ${version}`);
+        }
+        // Once is not proof: it must fail a second time.
+        const again = await session.sandbox.run({
+          workspace: root,
+          command: consumer.build,
+          network: false,
+          env: consumer.env,
+          timeoutMs: session.timeoutMs,
+        });
+        if (again.code === 0 || again.timedOut) {
+          return inconclusive(`its build fails only some of the time with ${version}`);
+        }
+        return buildBroken(clean(`${build.stdout}\n${build.stderr}`));
       }
     }
 
@@ -281,7 +351,14 @@ async function checkConsumer(
       step('confirming the failure');
       after.push(await test(next, 'run-confirm'));
     }
-    const { summary: tests, failure } = compareRuns(before, after);
+    const compared = compareRuns(before, after);
+    const tests = compared.summary;
+    const had = String(installed?.version ?? '');
+    const failure =
+      compared.failure === 'its tests already fail with the current version' &&
+      had !== baseline.version
+        ? `its tests fail with ${name}@${baseline.version} already (it has ${had} installed)`
+        : compared.failure;
 
     step('recording how it uses the library');
     const captured = await captureUsage({
@@ -305,6 +382,7 @@ async function checkConsumer(
       candidate,
       strict: true,
       accepted: options.accepted,
+      env: consumer.env,
     });
     const capture = {
       ...captured.summary,
@@ -313,6 +391,7 @@ async function checkConsumer(
       unchecked: diff.unchecked,
     };
     return {
+      packageName: typeof manifest?.name === 'string' ? manifest.name.slice(0, 214) : undefined,
       records: captured.records,
       reproducible: diff.reproducible,
       sources: options.config.investigator.sendSource
@@ -387,7 +466,7 @@ export async function runCheck(options: CheckOptions): Promise<CheckResult> {
         workingCopy: versions.workingCopy,
       },
       mode: 'check',
-      verdict: worstVerdict(results.map((result) => result.verdict)),
+      verdict: runVerdict(results.map((result) => result.verdict)),
       consumers: results,
       surface,
       explanations: [],
@@ -399,11 +478,12 @@ export async function runCheck(options: CheckOptions): Promise<CheckResult> {
     });
     const contracts: Contract[] = outcomes
       .filter(({ reproducible }) => reproducible.length > 0)
-      .map(({ result, reproducible }) => ({
+      .map(({ result, reproducible, packageName }) => ({
         schema: 'callerproof.contract/v1',
         library: versions.name,
         libraryVersion: versions.baseline.version,
         consumer: result.name,
+        ...(packageName ? { package: packageName } : {}),
         recordedAt: createdAt,
         calls: reproducible,
       }));

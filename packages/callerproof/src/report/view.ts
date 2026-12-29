@@ -37,7 +37,8 @@ export function groupChanges(run: Run): ChangeGroup[] {
       if (!group) {
         group = {
           entry: divergence.entry,
-          export: divergence.export,
+          // A package that is itself a function is best called by its own name.
+          export: divergence.export === '(default)' ? run.library.name : divergence.export,
           label: CHANGE_LABELS[divergence.kind],
           severity: divergence.severity,
           consumers: [],
@@ -60,6 +61,61 @@ export function groupChanges(run: Run): ChangeGroup[] {
   );
 }
 
+export interface AcceptedGroup {
+  export: string;
+  label: string;
+  reason: string;
+  consumers: string[];
+  calls: number;
+}
+
+/** What differs on purpose. It no longer fails the check, but stays in sight. */
+export function acceptedChanges(run: Run): AcceptedGroup[] {
+  const groups = new Map<string, AcceptedGroup>();
+  for (const consumer of run.consumers) {
+    for (const divergence of consumer.divergences) {
+      if (!divergence.accepted) continue;
+      const { reason } = divergence.accepted;
+      const key = [divergence.entry, divergence.export, divergence.kind, reason].join('\0');
+      let group = groups.get(key);
+      if (!group) {
+        group = {
+          export: divergence.export === '(default)' ? run.library.name : divergence.export,
+          label: CHANGE_LABELS[divergence.kind],
+          reason,
+          consumers: [],
+          calls: 0,
+        };
+        groups.set(key, group);
+      }
+      if (!group.consumers.includes(consumer.name)) group.consumers.push(consumer.name);
+      group.calls++;
+    }
+  }
+  return [...groups.values()];
+}
+
+/** One sentence on what shared memory did, or nothing when it is off. */
+export function memorySummary(run: Run): string | undefined {
+  const used = run.memory;
+  if (!used) return undefined;
+  const explained = run.explanations.filter((item) => item.source === 'memory').length;
+  const got = [
+    used.contractsRead ? plural(used.contractsRead, 'contract') : '',
+    explained ? plural(explained, 'explanation') : '',
+  ].filter(Boolean);
+  const gave = [
+    used.contractsShared ? plural(used.contractsShared, 'contract') : '',
+    used.factsShared ? plural(used.factsShared, 'proven fact') : '',
+    used.decisionTraced ? 'the decision trace' : '',
+  ].filter(Boolean);
+  const parts = [
+    got.length ? `reused ${got.join(' and ')}` : '',
+    gave.length ? `shared ${gave.join(', ')}` : '',
+  ].filter(Boolean);
+  return parts.length ? `${used.name}: ${parts.join('; ')}.` : undefined;
+}
+
 export function headline(run: Run): string {
   const total = run.consumers.length;
   const count = (verdict: ConsumerVerdict) =>
@@ -68,10 +124,15 @@ export function headline(run: Run): string {
   const unknown = count('inconclusive') + count('unexercised');
   const noun = total === 1 ? 'consumer' : 'consumers';
   if (affected) return `${affected} of ${total} ${noun} affected`;
-  if (unknown === total) return `None of the ${total} ${noun} could be verified`;
+  if (unknown === total) {
+    return total === 1
+      ? 'The consumer could not be verified'
+      : `None of the ${total} consumers could be verified`;
+  }
+  const found = acceptedChanges(run).length ? 'No unaccepted change' : 'No change found';
   if (unknown)
-    return `No change found for ${total - unknown} of ${total} ${noun}; ${unknown} not verified`;
-  return `No change found for ${total} ${noun}`;
+    return `${found} for ${total - unknown} of ${total} ${noun}; ${unknown} not verified`;
+  return `${found} for ${total} ${noun}`;
 }
 
 /** An explanation is an opinion about a proven change; say whose. */

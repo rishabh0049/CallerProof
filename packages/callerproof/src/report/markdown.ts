@@ -4,15 +4,17 @@
  */
 
 import { describeCall, describeChange } from '../domain/format.js';
-import type { Run } from '../domain/types.js';
+import type { ConsumerResult, Run } from '../domain/types.js';
 import { VERDICT_RANK } from '../domain/verdict.js';
 import { mdBlock, mdCell, mdCode, mdText } from '../util/sanitize.js';
 import {
+  acceptedChanges,
   type ChangeGroup,
   candidateLabel,
   explanationSource,
   groupChanges,
   headline,
+  memorySummary,
   plural,
   VERDICT_LABELS,
 } from './view.js';
@@ -22,6 +24,11 @@ const LIMIT = 60_000;
 /** Bounds on the summary, so that it can never fill the comment by itself. */
 const MAX_ROWS = 100;
 const MAX_NOTES = 30;
+const MAX_ACCEPTED = 15;
+/** Enough of a failing suite to see the assertion, without burying the finding. */
+const MAX_OUTPUTS = 3;
+const OUTPUT_LINES = 40;
+const OUTPUT_CHARS = 3000;
 
 export const COMMENT_MARKER = '<!-- callerproof-report -->';
 
@@ -67,6 +74,16 @@ function section(group: ChangeGroup, withRepro: boolean): string {
   return lines.join('\n');
 }
 
+/** Why the tests failed, or could not run, in the consumer's own words. */
+function testOutput(consumer: ConsumerResult): string {
+  const output = consumer.tests?.output?.trim();
+  if (!output) return '';
+  const tail = output.split('\n').slice(-OUTPUT_LINES).join('\n').slice(-OUTPUT_CHARS);
+  return [`<details><summary>Test output</summary>`, '', mdBlock(tail), '', '</details>', ''].join(
+    '\n',
+  );
+}
+
 export function renderMarkdown(run: Run): string {
   const { library } = run;
   // Worst first, so that whatever is left out matters least.
@@ -99,7 +116,9 @@ export function renderMarkdown(run: Run): string {
   }
   const notes: string[] = [];
   for (const consumer of listed) {
-    const testsOnly = consumer.verdict === 'compatible' && consumer.capture.status === 'disabled';
+    const testsOnly =
+      consumer.verdict === 'compatible' &&
+      (consumer.capture.status === 'disabled' || consumer.capture.replayed === 0);
     if (testsOnly || consumer.verdict === 'inconclusive' || consumer.verdict === 'unexercised') {
       notes.push(`- ${mdText(consumer.name, 80)}: ${mdText(consumer.reasons.join('; '), 300)}`);
     }
@@ -108,6 +127,15 @@ export function renderMarkdown(run: Run): string {
     }
   }
   if (notes.length) head.push(...notes.slice(0, MAX_NOTES), '');
+  const accepted = acceptedChanges(run);
+  if (accepted.length) {
+    head.push('**Accepted as intended**', '');
+    for (const group of accepted.slice(0, MAX_ACCEPTED)) {
+      const who = group.consumers.map((c) => mdText(c, 80)).join(', ');
+      head.push(`- ${mdCode(group.export)} ${group.label} (${who}): ${mdText(group.reason, 300)}`);
+    }
+    head.push('');
+  }
   const removed = run.surface.filter((change) => change.change === 'removed');
   for (const change of removed.slice(0, 15)) {
     head.push(
@@ -129,5 +157,16 @@ export function renderMarkdown(run: Run): string {
   }
   if (shown < groups.length)
     out += `\n${groups.length - shown} more changes are in the full report.\n`;
+  const remembered = memorySummary(run);
+  if (remembered) out += `\n_${mdText(remembered, 300)}_\n`;
+  let outputs = 0;
+  for (const consumer of listed) {
+    const block = testOutput(consumer);
+    if (!block) continue;
+    const next = `\n### Test output of ${mdText(consumer.name, 80)}\n\n${block}`;
+    if (outputs === MAX_OUTPUTS || out.length + next.length > LIMIT) break;
+    out += next;
+    outputs++;
+  }
   return out;
 }

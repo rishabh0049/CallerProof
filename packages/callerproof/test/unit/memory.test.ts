@@ -113,6 +113,18 @@ describe('Meko memory', () => {
     expect(await memory.listContracts('lib')).toEqual([]);
   });
 
+  it('compresses a contract too large to come back inline, and still reads it', async () => {
+    const meko = new FakeMeko();
+    const memory = new MekoMemory(meko);
+    const calls = Array.from({ length: 2000 }, (_, i) =>
+      call({ id: `c${i}`, args: [`${i}-${'x'.repeat(700)}`] }),
+    );
+    await memory.publishContract(contract({ calls }));
+    const [stored] = meko.artifacts.values();
+    expect(Buffer.from(stored as string, 'base64').length).toBeLessThan(1024 * 1024);
+    expect((await memory.listContracts('lib'))[0]?.calls).toHaveLength(2000);
+  });
+
   it('publishes each proven fact once, as shared knowledge', async () => {
     const meko = new FakeMeko();
     const memory = new MekoMemory(meko);

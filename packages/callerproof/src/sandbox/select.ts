@@ -1,6 +1,7 @@
 import { CallerProofError } from '../util/errors.js';
 import { exec } from '../util/exec.js';
 import { log } from '../util/log.js';
+import { oneLine } from '../util/sanitize.js';
 import { BwrapSandbox } from './bwrap.js';
 import { DockerSandbox, dockerEnv } from './docker.js';
 import { HostSandbox } from './host.js';
@@ -26,15 +27,20 @@ export async function dockerAvailable(): Promise<boolean> {
   }
 }
 
-export async function bwrapAvailable(): Promise<boolean> {
+/** Why bubblewrap cannot be used: empty when it is not installed. */
+async function bwrapFailure(): Promise<string | undefined> {
   try {
     const result = await exec('bwrap', ['--unshare-all', '--ro-bind', '/', '/', 'true'], {
       timeoutMs: 8_000,
     });
-    return result.code === 0;
+    return result.code === 0 ? undefined : oneLine(result.stderr, 200) || 'it exits with an error';
   } catch {
-    return false;
+    return '';
   }
+}
+
+export async function bwrapAvailable(): Promise<boolean> {
+  return (await bwrapFailure()) === undefined;
 }
 
 export async function createSandbox(choice: SandboxChoice): Promise<Sandbox> {
@@ -51,7 +57,8 @@ export async function createSandbox(choice: SandboxChoice): Promise<Sandbox> {
       hint: 'Start Docker, or set sandbox.kind to "bwrap" on Linux.',
     });
   }
-  if (await bwrapAvailable()) {
+  const failure = await bwrapFailure();
+  if (failure === undefined) {
     if (choice.kind === 'auto') {
       log.warn(
         'createSandbox',
@@ -59,6 +66,11 @@ export async function createSandbox(choice: SandboxChoice): Promise<Sandbox> {
       );
     }
     return new BwrapSandbox(choice);
+  }
+  if (failure) {
+    throw new CallerProofError(`No sandbox is available: bubblewrap fails with "${failure}"`, {
+      hint: 'Start Docker, or allow unprivileged user namespaces (Ubuntu 24.04+ restricts them through AppArmor).',
+    });
   }
   throw new CallerProofError('No sandbox is available.', {
     hint: 'Start Docker, or install bubblewrap on Linux.',

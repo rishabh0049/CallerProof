@@ -17,7 +17,7 @@ import { createModelClient } from './investigator/model.js';
 import { FileLedger } from './ledger/file.js';
 import type { Ledger } from './ledger/ledger.js';
 import { PostgresLedger } from './ledger/postgres.js';
-import { connectMcp } from './memory/mcp.js';
+import { connectMcp, memoryTarget } from './memory/mcp.js';
 import { MekoMemory } from './memory/meko.js';
 import type { Memory, TraceStep } from './memory/memory.js';
 import { type FindingTools, runCheck } from './pipeline/check.js';
@@ -46,7 +46,8 @@ export async function openMemory(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<Memory | undefined> {
   if (config.memory.provider === 'none') return undefined;
-  const tools = await connectMcp(config.memory.url, env.MEKO_API_KEY?.trim() || undefined);
+  const { url, token } = memoryTarget(config.memory.url, env);
+  const tools = await connectMcp(url, token);
   return new MekoMemory(tools, config.memory.datapack);
 }
 
@@ -109,7 +110,11 @@ export function provenFacts(run: Run): string[] {
   });
 }
 
+const MAX_TRACED_CHANGES = 5;
+
 export function traceSteps(run: Run): TraceStep[] {
+  // A reason written in an unmerged change has not been reviewed by anyone yet.
+  const reasonIs = run.library.workingCopy ? 'Reason proposed, not yet merged' : 'Reason';
   return run.consumers.flatMap((consumer) => {
     const steps: TraceStep[] = [];
     if (consumer.tests) {
@@ -122,12 +127,30 @@ export function traceSteps(run: Run): TraceStep[] {
       step: `replay ${consumer.name}`,
       detail: `${plural(consumer.capture.replayed, 'call')} reproduced, ${plural(consumer.divergences.length, 'difference')}`,
     });
+    // What differed, so the decision can be followed without opening a report.
+    for (const change of consumer.divergences.slice(0, MAX_TRACED_CHANGES)) {
+      const { before, after } = describeChange(change);
+      const what = `${describeCall(change.call, change.entry)}: ${before} before, ${after} after`;
+      steps.push(
+        change.accepted
+          ? {
+              step: `accepted ${consumer.name}`,
+              detail: oneLine(`${what}. ${reasonIs}: ${change.accepted.reason}`, 400),
+            }
+          : { step: `change ${consumer.name}`, detail: oneLine(what, 400) },
+      );
+    }
     steps.push({ step: `verdict ${consumer.name}`, detail: consumer.verdict });
     return steps;
   });
 }
 
-async function remember(context: AppContext, run: Run, contracts: readonly Contract[]) {
+async function remember(
+  context: AppContext,
+  run: Run,
+  contracts: readonly Contract[],
+  contractsRead = 0,
+) {
   const { memory, ledger } = context;
   // The result is already computed. Failing to store it must not lose it.
   const keep = async (what: string, work: () => Promise<void>) => {
@@ -146,18 +169,33 @@ async function remember(context: AppContext, run: Run, contracts: readonly Contr
     const attempt = async (what: string, work: () => Promise<void>) => {
       try {
         await work();
+        return true;
       } catch (error) {
         log.debug('remember', 'Memory write failed', { what, error: errorMessage(error) });
         run.warnings.push(`${memory.name}: could not save ${what}: ${errorMessage(error)}`);
+        return false;
       }
     };
+    let contractsShared = 0;
     for (const contract of contracts) {
-      await attempt(`the contract of ${contract.consumer}`, () => memory.publishContract(contract));
+      const what = `the contract of ${contract.consumer}`;
+      await attempt(what, async () => {
+        if (await memory.publishContract(contract)) contractsShared++;
+      });
     }
-    await attempt('the findings', () =>
-      memory.publishFacts(run.library.name, provenFacts(run), run.id),
-    );
-    await attempt('the decision trace', () => memory.recordTrace(run, traceSteps(run)));
+    let factsShared = 0;
+    await attempt('the findings', async () => {
+      factsShared = await memory.publishFacts(run.library.name, provenFacts(run), run.id);
+    });
+    run.memory = {
+      name: memory.name,
+      contractsRead,
+      contractsShared,
+      factsShared,
+      decisionTraced: await attempt('the decision trace', () =>
+        memory.recordTrace(run, traceSteps(run)),
+      ),
+    };
   }
   await keep('this run', () => ledger.saveRun(run));
 }
@@ -193,6 +231,7 @@ export async function gatherContracts(
   library: string,
   extra: readonly Contract[] = [],
   warnings: string[] = [],
+  stats?: { shared: number },
 ): Promise<Contract[]> {
   const latest = Date.now() + CLOCK_SKEW_MS;
   const usable = (contract: Contract) =>
@@ -231,9 +270,34 @@ export async function gatherContracts(
   for (const contract of extra.filter((item) => item.library === library)) {
     chosen.set(contract.consumer, [contract]);
   }
-  return [...chosen.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .flatMap(([, contracts]) => contracts);
+  const local = await context.ledger.listContracts(library);
+  if (stats) {
+    const from = new Set(shared);
+    stats.shared = [...chosen.values()].flat().filter((contract) => from.has(contract)).length;
+  }
+  return mergeNames(
+    [...chosen.entries()].sort(([a], [b]) => a.localeCompare(b)).flatMap(([, found]) => found),
+    local,
+  );
+}
+
+/**
+ * `check` files a consumer under its configured name, `record` under its package
+ * name. Both records are kept and replayed, under one name.
+ */
+function mergeNames(contracts: Contract[], local: readonly Contract[]): Contract[] {
+  // Only this machine's records may rename: shared memory is writable by others.
+  const configured = new Map<string, string | undefined>();
+  for (const { package: name, consumer } of local) {
+    if (!name || consumer === name) continue;
+    // Two consumers that share a package name cannot be told apart, so neither wins.
+    const taken = configured.has(name) && configured.get(name) !== consumer;
+    configured.set(name, taken ? undefined : consumer);
+  }
+  return contracts.map((contract) => {
+    const name = contract.consumer === contract.package && configured.get(contract.consumer);
+    return name ? { ...contract, consumer: name } : contract;
+  });
 }
 
 export async function verify(
@@ -241,18 +305,19 @@ export async function verify(
   options: RunOptions & { library: string; contracts?: readonly Contract[] },
 ): Promise<Run> {
   const warnings: string[] = [];
+  const stats = { shared: 0 };
   const run = await runVerify({
     ...options,
     config: context.config,
     baseDir: context.baseDir,
     // Failing to read shared contracts must fail the run, not quietly check fewer.
-    contracts: await gatherContracts(context, options.library, options.contracts, warnings),
+    contracts: await gatherContracts(context, options.library, options.contracts, warnings, stats),
     accepted: await loadAccepted(context.baseDir),
     onProgress: context.onProgress,
     onFindings: insights(context),
   });
   run.warnings.push(...warnings);
   const report = redactDeep(run);
-  await remember(context, report, []);
+  await remember(context, report, [], stats.shared);
   return report;
 }

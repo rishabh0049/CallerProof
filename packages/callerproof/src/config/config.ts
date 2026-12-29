@@ -38,8 +38,13 @@ export const versionSpec = z
 const consumer = z.strictObject({
   name: z
     .string()
-    .regex(/^[A-Za-z0-9][A-Za-z0-9._@/-]{0,99}$/, 'use letters, digits, ".", "_", "-"'),
-  source: z.union([pathSource, gitSource]),
+    .regex(
+      /^@?[A-Za-z0-9][A-Za-z0-9._@/-]{0,99}$/,
+      'use letters, digits, ".", "_", "-", "/" and "@"',
+    ),
+  source: z.union([pathSource, gitSource], {
+    error: 'use { "path": "<directory>" } or { "git": "https://..." } without credentials',
+  }),
   build: command.optional(),
   test: command.default(['npm', 'test']),
   report: z.enum(['auto', 'tap', 'jest-json', 'exit-code']).default('auto'),

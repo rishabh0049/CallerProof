@@ -8,7 +8,7 @@ import type { Config } from '../config/config.js';
 import type { Accepted } from '../domain/accept.js';
 import { diffSurface } from '../domain/surface.js';
 import type { ConsumerResult, Contract, Divergence, Run } from '../domain/types.js';
-import { judge, worstVerdict } from '../domain/verdict.js';
+import { judge, runVerdict } from '../domain/verdict.js';
 import { plural } from '../report/view.js';
 import { CallerProofError } from '../util/errors.js';
 import { VERSION } from '../version.js';
@@ -46,7 +46,7 @@ export async function runVerify(options: VerifyOptions): Promise<Run> {
     const contracts = options.contracts.filter((contract) => contract.library === versions.name);
     if (contracts.length === 0) {
       throw new CallerProofError(`No recorded usage of ${versions.name} to verify against.`, {
-        hint: 'Consumers record it with "callerproof record"; "callerproof check" saves it too.',
+        hint: 'Consumers record it with "callerproof record" and share it through memory.provider "meko" or with a file you pass as --contract. "callerproof check" saves it too.',
       });
     }
     const results: ConsumerResult[] = [];
@@ -104,7 +104,7 @@ export async function runVerify(options: VerifyOptions): Promise<Run> {
         workingCopy: versions.workingCopy,
       },
       mode: 'verify',
-      verdict: worstVerdict(results.map((result) => result.verdict)),
+      verdict: runVerdict(results.map((result) => result.verdict)),
       consumers: results,
       surface: diffSurface(
         versions.name,

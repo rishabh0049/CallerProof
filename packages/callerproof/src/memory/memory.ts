@@ -15,14 +15,14 @@ export interface TraceStep {
 
 export interface Memory {
   readonly name: string;
-  publishContract(contract: Contract): Promise<void>;
+  publishContract(contract: Contract): Promise<boolean>;
   /** The newest contract of each consumer. */
   listContracts(library: string): Promise<Contract[]>;
   /** Explanations already worked out, keyed by the signature of the change. */
   findExplanations(library: string): Promise<Map<string, Explanation>>;
   saveExplanation(library: string, key: string, explanation: Explanation): Promise<void>;
   /** Short facts that were proven by execution, shared with everyone. */
-  publishFacts(library: string, facts: readonly string[], runId: string): Promise<void>;
+  publishFacts(library: string, facts: readonly string[], runId: string): Promise<number>;
   /** Related facts from earlier runs. Untrusted text. */
   recall(library: string, query: string): Promise<string[]>;
   recordTrace(run: Run, steps: readonly TraceStep[]): Promise<void>;

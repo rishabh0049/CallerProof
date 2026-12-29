@@ -121,6 +121,7 @@ export async function runRecord(
         library,
         libraryVersion: harness.version,
         consumer: name.slice(0, 100),
+        ...(typeof pkg?.name === 'string' ? { package: pkg.name.slice(0, 214) } : {}),
         ...(options.revision ? { revision: options.revision.slice(0, 100) } : {}),
         recordedAt: new Date().toISOString(),
         calls,

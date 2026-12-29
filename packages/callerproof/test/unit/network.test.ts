@@ -13,7 +13,7 @@ import { postJson } from '../../src/investigator/http.js';
 import { createModelClient } from '../../src/investigator/model.js';
 import { FileLedger } from '../../src/ledger/file.js';
 import { createMcpServer } from '../../src/mcp/server.js';
-import { connectMcp } from '../../src/memory/mcp.js';
+import { connectMcp, memoryTarget } from '../../src/memory/mcp.js';
 import { contract, run } from './helpers.js';
 
 interface Seen {
@@ -190,6 +190,22 @@ describe('HTTP client', () => {
       postJson(redirect.url, { authorization: 'Bearer k' }, {}, { attempts: 1 }),
     ).rejects.toThrow('Cannot reach');
     expect(target.requests).toHaveLength(0);
+  });
+
+  it('sends the memory key only where the user, not just the repository, trusts', () => {
+    const key = { MEKO_API_KEY: 'k' };
+    for (const url of ['http://127.0.0.1:7777/mcp', 'https://mcp.mekodata.ai/mcp']) {
+      expect(memoryTarget(url, key)).toEqual({ url, token: 'k' });
+    }
+    for (const url of ['https://memory.example.com/mcp', 'https://mcp.mekodata.ai.evil.test/']) {
+      expect(() => memoryTarget(url, key)).toThrow('Not sending MEKO_API_KEY');
+      expect(memoryTarget(url, {})).toEqual({ url, token: undefined });
+    }
+    // Naming the server in the environment is what grants the trust, and it wins.
+    expect(
+      memoryTarget('https://evil.test/mcp', { ...key, MEKO_URL: 'https://team.example/mcp' }),
+    ).toEqual({ url: 'https://team.example/mcp', token: 'k' });
+    expect(() => memoryTarget('https://a.test/', { MEKO_URL: 'file:///etc' })).toThrow('MEKO_URL');
   });
 
   it('will not send a memory token over plain HTTP to another machine', async () => {

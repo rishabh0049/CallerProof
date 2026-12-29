@@ -5,10 +5,13 @@ export { describeCall, describeChange, describeOutcome, exportName } from '../do
 export { PACKAGE_NAME } from '../domain/schema.js';
 export type * from '../domain/types.js';
 export {
+  type AcceptedGroup,
+  acceptedChanges,
   type ChangeGroup,
   candidateLabel,
   groupChanges,
   headline,
+  memorySummary,
   plural,
   seconds,
   VERDICT_LABELS,

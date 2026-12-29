@@ -3,10 +3,12 @@ import { describeCall, describeChange } from '../domain/format.js';
 import type { ConsumerVerdict, Run } from '../domain/types.js';
 import { clean, oneLine } from '../util/sanitize.js';
 import {
+  acceptedChanges,
   candidateLabel,
   explanationSource,
   groupChanges,
   headline,
+  memorySummary,
   plural,
   seconds,
   VERDICT_LABELS,
@@ -14,6 +16,8 @@ import {
 
 type Style = Parameters<typeof styleText>[0];
 
+/** Of a suite that could not run: usually enough to say why. */
+const OUTPUT_LINES = 8;
 const VERDICT_STYLE: Record<ConsumerVerdict, Style> = {
   broken: 'red',
   changed: 'yellow',
@@ -54,7 +58,9 @@ export function renderTerminal(run: Run, options: { color: boolean }): string {
       `  ${paint(VERDICT_STYLE[consumer.verdict], label)}  ${oneLine(consumer.name, width).padEnd(width)}  ${paint('gray', facts.join(', '))}`,
     );
     // A pass that rests on the tests alone says so.
-    const testsOnly = consumer.verdict === 'compatible' && consumer.capture.status === 'disabled';
+    const testsOnly =
+      consumer.verdict === 'compatible' &&
+      (consumer.capture.status === 'disabled' || consumer.capture.replayed === 0);
     if (testsOnly || consumer.verdict === 'inconclusive' || consumer.verdict === 'unexercised') {
       for (const reason of consumer.reasons) {
         for (const line of clean(reason).split('\n').slice(0, 8)) {
@@ -64,6 +70,15 @@ export function renderTerminal(run: Run, options: { color: boolean }): string {
     }
     for (const test of consumer.tests?.newlyFailing.slice(0, 5) ?? []) {
       out.push(`                   ${paint('red', '✗')} ${oneLine(test, 120)}`);
+    }
+    // Tests that could not run at all: the last lines usually say why.
+    if (consumer.tests && !consumer.tests.ran && consumer.tests.output) {
+      const lines = clean(consumer.tests.output)
+        .split('\n')
+        .filter((line) => line.trim());
+      for (const line of lines.slice(-OUTPUT_LINES)) {
+        out.push(paint('gray', `                   | ${oneLine(line, 140)}`));
+      }
     }
   }
 
@@ -96,6 +111,18 @@ export function renderTerminal(run: Run, options: { color: boolean }): string {
   }
   if (groups.length > 20) out.push(`  … and ${groups.length - 20} more, see the JSON report`, '');
 
+  const accepted = acceptedChanges(run);
+  if (accepted.length) {
+    out.push(paint('bold', 'Accepted as intended'), '');
+    for (const group of accepted.slice(0, 15)) {
+      const who = group.consumers.map((c) => oneLine(c, 40)).join(', ');
+      out.push(
+        `  ${oneLine(group.export, 80)} ${group.label}  ${paint('gray', who)}`,
+        paint('gray', `    reason  ${oneLine(group.reason, 160)}`),
+      );
+    }
+    out.push('');
+  }
   const removed = run.surface.filter((change) => change.change !== 'added');
   if (removed.length) {
     out.push(paint('bold', 'Exports'), '');
@@ -107,6 +134,8 @@ export function renderTerminal(run: Run, options: { color: boolean }): string {
     }
     out.push('');
   }
+  const remembered = memorySummary(run);
+  if (remembered) out.push(paint('gray', oneLine(remembered, 300)), '');
   for (const warning of run.warnings) out.push(paint('yellow', `warning: ${oneLine(warning)}`));
   if (groups.length) {
     out.push(paint('gray', 'Intended? Record it with: callerproof accept <id> --reason "..."'), '');

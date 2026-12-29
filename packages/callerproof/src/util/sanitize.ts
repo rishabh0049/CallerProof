@@ -47,7 +47,7 @@ export function mdText(text: string, max = 400): string {
       .replace(/\\/g, '\\\\')
       // Otherwise "&commat;name" renders as a mention.
       .replace(/&/g, '&amp;')
-      .replace(/[`*_[\]<>()#|!~]/g, '\\$&')
+      .replace(/[`*_[\]<>()#|!~$]/g, '\\$&')
       .replace(/:\/\//g, ':\u2060//')
       .replace(/www\./gi, 'www\u2060.')
       .replace(/@/g, '@\u2060')

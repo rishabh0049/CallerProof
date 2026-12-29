@@ -24,6 +24,8 @@ import { init } from './init.js';
 import { emit, FORMATS, type Format, finish, parseChoice, render, useColor } from './output.js';
 
 const FAIL_ON = ['broken', 'changed', 'never'] as const;
+/** How far back `accept` looks for the id it is given. */
+const ACCEPT_SEARCH = 30;
 
 interface RunFlags {
   config?: string;
@@ -147,7 +149,12 @@ program
       if (flags.output) await writeFile(flags.output, `${JSON.stringify(contract, null, 2)}\n`);
       await context.ledger.saveContract(contract);
       await context.memory?.publishContract(contract);
-      const shared = context.memory ? ` Shared through ${context.memory.name}.` : '';
+      let shared = ` Shared through ${context.memory?.name}.`;
+      if (!context.memory) {
+        shared = flags.output
+          ? ` Written to ${flags.output}; maintainers check it with "verify --contract".`
+          : ' Saved on this machine only. To share it, set memory.provider to "meko" or use --output.';
+      }
       process.stdout.write(
         `Recorded ${plural(contract.calls.length, 'call')} to ${contract.library}@${contract.libraryVersion} by ${oneLine(contract.consumer)}.${shared}\n`,
       );
@@ -237,6 +244,7 @@ program
   .argument('<id...>', 'change ids from a report')
   .requiredOption('-r, --reason <text>', 'why the change is intended')
   .option('-c, --config <file>', 'configuration file')
+  .option('--force', 'record an id that no run on this machine has reported')
   .action(async (ids: string[], flags) => {
     const loaded = await load(flags.config, false);
     const reason = String(flags.reason).trim();
@@ -246,15 +254,25 @@ program
     const invalid = ids.find((id) => !/^[0-9a-f]{16}$/.test(id));
     if (invalid) throw new CallerProofError(`"${oneLine(invalid, 40)}" is not a change id`);
     await withContext(loaded, { quiet: true, memory: 'off' }, async ({ ledger, baseDir }) => {
-      const latest = (await ledger.listRuns(1))[0];
-      const run = latest ? await ledger.getRun(latest.id) : undefined;
-      const known = new Map(
-        run?.consumers.flatMap((c) => c.divergences.map((d) => [d.id, d.export] as const)),
-      );
+      const summaries = await ledger.listRuns(ACCEPT_SEARCH);
+      const known = new Map<string, string>();
+      for (const { id } of summaries) {
+        if (ids.every((wanted) => known.has(wanted))) break;
+        for (const consumer of (await ledger.getRun(id))?.consumers ?? []) {
+          for (const change of consumer.divergences) known.set(change.id, change.export);
+        }
+      }
+      // An id copied from CI cannot be checked on a machine that never ran it.
+      const unknown = summaries.length ? ids.find((id) => !known.has(id)) : undefined;
+      if (unknown && !flags.force) {
+        throw new CallerProofError(`No recent run reported a change with the id ${unknown}`, {
+          hint: 'Copy the id from a report. If it came from another machine, add --force.',
+        });
+      }
       const accepted = new Map((await loadAccepted(baseDir)).map((item) => [item.id, item]));
       for (const id of ids) {
         const name = known.get(id);
-        if (!name) log.warn('accept', 'This id is not in the latest run', { id });
+        if (!name) log.warn('accept', 'Recording an id this machine has not seen', { id });
         accepted.set(id, {
           id,
           reason,
@@ -271,12 +289,22 @@ program
 
 program
   .command('init')
-  .description('create a configuration file for this library')
-  .action(async () => {
-    const file = await init(process.cwd());
-    process.stdout.write(
-      `Created ${path.basename(file)}. List your consumers in it, then run "callerproof check".\n`,
-    );
+  .description('set up this library: list its consumers and check every pull request')
+  .argument('[consumers...]', 'directories, https git URLs or owner/repository on GitHub')
+  .option('--no-workflow', 'do not add the GitHub Actions workflow')
+  .action(async (consumers: string[], flags) => {
+    const result = await init(process.cwd(), { consumers, workflow: flags.workflow });
+    const written = [result.config, result.workflow]
+      .filter((file) => file !== undefined)
+      .map((file) => path.relative(process.cwd(), file));
+    const next = consumers.length
+      ? 'Run "callerproof check", then commit what was created to your default branch.'
+      : `List your consumers in ${path.basename(result.config)}, then run "callerproof check".`;
+    const listed = result.consumers.map((item) => `  ${item.name}  ${item.source}\n`).join('');
+    process.stdout.write(`Created ${written.join(' and ')}.\n`);
+    if (listed) process.stdout.write(`Consumers:\n${listed}`);
+    process.stdout.write(result.notes.join('\n'));
+    process.stdout.write(`${result.notes.length ? '\n' : ''}${next}\n`);
   });
 
 program

@@ -90,6 +90,11 @@ export function commandFailed(
   what: string,
   result: { stderr: string; stdout: string; timedOut: boolean },
 ): CallerProofError {
-  const detail = redact((result.stderr || result.stdout).trim().slice(-2000));
+  // npm points at a log inside the sandbox, which nobody can open.
+  const output = (result.stderr || result.stdout)
+    .split('\n')
+    .filter((line) => !/complete log of this run|_logs\//.test(line))
+    .join('\n');
+  const detail = redact(output.trim().slice(-2000));
   return new CallerProofError(`${what} ${result.timedOut ? 'timed out' : 'failed'}:\n${detail}`);
 }

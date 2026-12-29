@@ -2,6 +2,7 @@
 
 import { openLedger, openMemory } from '../app.js';
 import { createModelClient } from '../investigator/model.js';
+import { memoryTarget } from '../memory/mcp.js';
 import { bwrapAvailable, dockerAvailable } from '../sandbox/select.js';
 import { errorMessage } from '../util/errors.js';
 import { exec } from '../util/exec.js';
@@ -73,7 +74,11 @@ export async function doctor(loaded: Loaded, options: { llm: boolean }): Promise
       const memory = await openMemory(config);
       await memory?.listContracts('callerproof-doctor-probe');
       await memory?.close();
-      add('memory', true, `Meko at ${new URL(config.memory.url).host}`);
+      add(
+        'memory',
+        true,
+        `Meko at ${new URL(memoryTarget(config.memory.url, process.env).url).host}`,
+      );
     } catch (error) {
       add('memory', false, oneLine(errorMessage(error), 200));
     }

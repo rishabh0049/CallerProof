@@ -13,10 +13,12 @@
  */
 
 import { createHash } from 'node:crypto';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { z } from 'zod';
 import { contentKey } from '../domain/records.js';
 import { parseContract } from '../domain/schema.js';
 import type { Contract, Explanation, Run } from '../domain/types.js';
+import { candidateLabel, headline } from '../report/view.js';
 import { CallerProofError, errorMessage } from '../util/errors.js';
 import { log } from '../util/log.js';
 import { redact } from '../util/redact.js';
@@ -26,6 +28,9 @@ import type { Memory, TraceStep } from './memory.js';
 
 const AGENT = 'callerproof';
 const MAX_ARTIFACT_BYTES = 5 * 1024 * 1024;
+/** Meko Cloud returns a file of 1 MiB or more by path, so larger contracts are compressed. */
+const COMPRESS_ABOVE = 900 * 1024;
+const MAX_CONTRACT_BYTES = 16 * 1024 * 1024;
 const PAGE = 100;
 /** Stops a runaway server; reaching it is reported, never silent. */
 const MAX_PAGES = 200;
@@ -92,6 +97,13 @@ function parseJson(text: string): unknown {
   } catch {
     return undefined;
   }
+}
+
+/** JSON cannot begin with the gzip signature, so it says which form this is. */
+function decode(body: Buffer): Buffer {
+  return body[0] === 0x1f && body[1] === 0x8b
+    ? gunzipSync(body, { maxOutputLength: MAX_CONTRACT_BYTES })
+    : body;
 }
 
 export class MekoMemory implements Memory {
@@ -181,12 +193,15 @@ export class MekoMemory implements Memory {
     return newest;
   }
 
-  async publishContract(contract: Contract): Promise<void> {
+  /** False when what is there already says the same. */
+  async publishContract(contract: Contract): Promise<boolean> {
     const content = contentKey(contract);
     const latest = (await this.contractRefs(contract.library)).get(contract.consumer);
-    if (latest?.ref.content === content) return;
-    const body = Buffer.from(JSON.stringify(contract));
-    if (body.length > MAX_ARTIFACT_BYTES) {
+    if (latest?.ref.content === content) return false;
+    const json = Buffer.from(JSON.stringify(contract));
+    const compressed = json.length > COMPRESS_ABOVE;
+    const body = compressed ? gzipSync(json) : json;
+    if (json.length > MAX_CONTRACT_BYTES || body.length > MAX_ARTIFACT_BYTES) {
       throw new CallerProofError(`The contract for ${contract.consumer} is larger than 5 MiB`);
     }
     const title = titles.contracts(contract.library);
@@ -197,9 +212,9 @@ export class MekoMemory implements Memory {
     const stored = artifactPutSchema.parse(
       await this.call('artifact_put', {
         conversation_id: conversation,
-        filename: 'contract.json',
+        filename: compressed ? 'contract.json.gz' : 'contract.json',
         content_base64: body.toString('base64'),
-        content_type: 'application/json',
+        content_type: compressed ? 'application/gzip' : 'application/json',
       }),
     );
     const ref: z.input<typeof contractRef> = {
@@ -216,6 +231,7 @@ export class MekoMemory implements Memory {
       output: JSON.stringify(ref),
       seed: stored.content_hash,
     });
+    return true;
   }
 
   async listContracts(library: string): Promise<Contract[]> {
@@ -232,7 +248,7 @@ export class MekoMemory implements Memory {
         if (sha256(body) !== ref.sha256) {
           throw new CallerProofError('its content does not match its hash');
         }
-        const contract = parseContract(JSON.parse(body.toString('utf8')));
+        const contract = parseContract(JSON.parse(decode(body).toString('utf8')));
         if (contract.library !== library || contract.consumer !== ref.consumer) {
           throw new CallerProofError('it is filed under another name');
         }
@@ -278,8 +294,9 @@ export class MekoMemory implements Memory {
     });
   }
 
-  async publishFacts(library: string, facts: readonly string[], runId: string): Promise<void> {
-    if (facts.length === 0) return;
+  /** How many were new. */
+  async publishFacts(library: string, facts: readonly string[], runId: string): Promise<number> {
+    if (facts.length === 0) return 0;
     // Shared knowledge cannot be withdrawn, so each fact is published once.
     const published = new Set<string>();
     for (const { outputs } of await this.messagesTitled(titles.facts(library))) {
@@ -292,7 +309,7 @@ export class MekoMemory implements Memory {
       .map((fact) => redact(truncate(clean(fact), 1500)))
       .filter((fact) => !published.has(sha256(fact)))
       .slice(0, 20);
-    if (fresh.length === 0) return;
+    if (fresh.length === 0) return 0;
     const conversation = await this.conversation(
       `callerproof:facts:${library}`,
       titles.facts(library),
@@ -316,6 +333,7 @@ export class MekoMemory implements Memory {
         seed: `fact:${hash}`,
       });
     }
+    return fresh.length;
   }
 
   async recall(library: string, query: string): Promise<string[]> {
@@ -341,8 +359,8 @@ export class MekoMemory implements Memory {
       `callerproof decisions ${run.library.name}`,
     );
     await this.addMessage(conversation, {
-      input: `Check ${run.library.name} ${run.library.baseline} → ${run.library.candidate} (${run.mode})`,
-      output: `Verdict: ${run.verdict}. ${run.consumers.map((c) => `${c.name}: ${c.verdict}`).join('; ')}`,
+      input: `Check ${run.library.name} ${run.library.baseline} → ${candidateLabel(run)} (${run.mode})`,
+      output: `${headline(run)}. Verdict: ${run.verdict}. ${run.consumers.map((c) => `${c.name}: ${c.verdict}`).join('; ')}`,
       plan: steps.map((step) => redact(truncate(`${step.step}: ${step.detail}`, 500))),
       reasoning: redact(
         truncate(

@@ -1,6 +1,7 @@
 /** The system of record for runs and for the usage each consumer published. */
 
 import type { Contract, Run } from '../domain/types.js';
+import { groupChanges } from '../report/view.js';
 
 export interface RunSummary {
   id: string;
@@ -9,6 +10,8 @@ export interface RunSummary {
   mode: Run['mode'];
   verdict: Run['verdict'];
   consumers: number;
+  /** Consumers broken or changed. Absent in runs stored by an older version. */
+  affected?: number;
   changes: number;
 }
 
@@ -33,9 +36,7 @@ export function summarize(run: Run): RunSummary {
     mode: run.mode,
     verdict: run.verdict,
     consumers: run.consumers.length,
-    changes: run.consumers.reduce(
-      (total, consumer) => total + consumer.divergences.filter((d) => !d.accepted).length,
-      0,
-    ),
+    affected: run.consumers.filter((c) => c.verdict === 'broken' || c.verdict === 'changed').length,
+    changes: groupChanges(run).length,
   };
 }

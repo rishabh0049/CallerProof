@@ -98,7 +98,13 @@ export async function packFromRegistry(
     { network: true },
   );
   if (packed.code !== 0) {
-    throw commandFailed(`Fetching ${input.name}@${input.spec} from the registry`, packed);
+    const what = `${input.name}@${input.spec}`;
+    if (/E404|ETARGET/.test(packed.stderr)) {
+      throw new CallerProofError(`npm has no ${what} that this machine can read`, {
+        hint: 'For a library that is not published, set library.baseline (or --baseline) to "path:<copy of the old version>".',
+      });
+    }
+    throw commandFailed(`Fetching ${what} from the registry`, packed);
   }
   const tarball = path.join(session.root, `${slug(input.label)}.tgz`);
   await takeTarball(workspace, tarball);

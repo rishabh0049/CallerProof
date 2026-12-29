@@ -19,6 +19,12 @@ export function worstVerdict(verdicts: readonly ConsumerVerdict[]): ConsumerVerd
   return VERDICT_RANK.find((verdict) => verdicts.includes(verdict)) ?? 'inconclusive';
 }
 
+/** A consumer that never uses the library does not leave the whole run unverified. */
+export function runVerdict(verdicts: readonly ConsumerVerdict[]): ConsumerVerdict {
+  const relevant = verdicts.filter((verdict) => verdict !== 'unexercised');
+  return worstVerdict(relevant.length ? relevant : verdicts);
+}
+
 export function judge(input: {
   tests?: TestSummary | undefined;
   capture: CaptureSummary;
