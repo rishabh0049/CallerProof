@@ -12,7 +12,7 @@ callerproof <command> [options]
 | [`surface`](#surface)                | Show which exports each consumer depends on            |
 | [`runs`, `report`](#runs-and-report) | List and reprint past runs                             |
 | [`accept`](#accept)                  | Mark changes as intended                               |
-| [`init`](#init)                      | Create a configuration file                            |
+| [`init`](#init)                      | Set up a library: configuration and pull request check |
 | [`doctor`](#doctor)                  | Check this machine                                     |
 | [`mcp`](mcp.md)                      | Serve CallerProof to coding agents                     |
 
@@ -128,13 +128,26 @@ callerproof accept 73d818607afe3f6b ff0e8fecd52121c7 --reason "Follows RFC 6265"
 ```
 
 Writes `callerproof.accepted.json`. A reason is required. An accepted behaviour change no longer fails
-the check and is left out of the printed report; the JSON result still carries it, with its reason. A
-test that newly fails is not covered: it still fails the check.
+the check; reports list it separately with its reason. A test that newly fails is not covered: it still
+fails the check.
+
+The id must come from one of the recent runs on this machine, so that a typing mistake is not recorded as
+a decision. For an id copied from CI, on a machine that has not seen that change, add `--force`.
 
 ## `init`
 
-Writes `callerproof.config.json` for the library in the current directory and ignores `.callerproof/`. It never
+```sh
+callerproof init your-org/web-app your-org/billing ../cli
+```
+
+Run it in the library's directory. Each consumer is a directory, an `https://` git URL, or `owner/repository` on
+GitHub. It writes `callerproof.config.json`, adds `.callerproof/` to `.gitignore` and, inside a git repository, adds
+`.github/workflows/callerproof.yml`. With no consumers it writes a placeholder for you to replace. It never
 overwrites an existing file.
+
+| Option          | Meaning                                |
+| --------------- | -------------------------------------- |
+| `--no-workflow` | Do not add the GitHub Actions workflow |
 
 ## `doctor`
 

@@ -7,7 +7,7 @@ and shows each one that now behaves differently, with a script that proves it wh
 
 ```sh
 npm install -g callerproof
-callerproof init     # in your library
+callerproof init your-org/web-app   # in your library, naming who uses it
 callerproof check
 ```
 

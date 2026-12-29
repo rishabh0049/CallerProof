@@ -47,14 +47,14 @@ exit with status 1.
 
 ## 4. Use it on your library
 
-In the directory you publish from:
+In the directory you publish from, naming the repositories that use it:
 
 ```sh
-callerproof init
+callerproof init your-org/web-app ../cli
 ```
 
-This writes `callerproof.config.json` and adds `.callerproof/` to `.gitignore`. Replace the placeholder consumer
-with real ones. Each needs a `package.json` that depends on your library and a test command:
+This writes `callerproof.config.json`, adds `.callerproof/` to `.gitignore` and adds a GitHub Actions workflow that
+checks every pull request. Edit the configuration to set what `init` cannot guess. Each consumer needs a `package.json` that depends on your library and a test command:
 
 ```json
 {

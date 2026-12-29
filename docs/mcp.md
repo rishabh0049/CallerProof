@@ -17,6 +17,9 @@ input and output, so a coding agent can check its own change.
 The server inherits its environment from the client, so give it `MEKO_API_KEY` there if you use shared
 memory.
 
+`verify_change` compares your working copy with `library.baseline`, by default the latest release on npm. For a
+library that is not published there, set it to `path:<copy of the old version>`.
+
 ## Tools
 
 | Tool             | Arguments           | What it returns                                                         |

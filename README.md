@@ -59,7 +59,9 @@ subdomains. [`cookie` 0.7.0](https://github.com/jshttp/cookie/releases/tag/v0.7.
 day to allow the leading dot again, because "some users expect this to work". Run the same example
 against 0.7.1 (`callerproof check --candidate npm:0.7.1`) and that finding disappears.
 
-The whole example is in [`examples/cookie-upgrade`](examples/cookie-upgrade).
+The whole example is in [`examples/cookie-upgrade`](examples/cookie-upgrade). To see CallerProof on a pull request,
+open [the demo repository's](https://github.com/rishabh0049/CallerProof-demo/pull/1): its own tests have nothing to
+say, and the comment shows which consumers the change breaks.
 
 ## How it works
 
@@ -104,7 +106,7 @@ callerproof verify
 | Contracts      | The recorded calls, replayed to check a change in seconds     |
 | Proven facts   | Confirmed breaks that any teammate or coding agent can search |
 | Explanations   | A change is explained once, not on every run                  |
-| Decision trace | The plan and reasoning behind each verdict                    |
+| Decision trace | What differed, each verdict, and why a change was accepted    |
 
 Memory only suggests what to check: every contract is replayed locally before anything is concluded.
 Both sides need `"memory": { "provider": "meko" }` in `callerproof.config.json`. See
@@ -148,8 +150,7 @@ For your own library:
 
 ```sh
 cd path/to/your-library
-callerproof init      # writes callerproof.config.json
-# list your consumers in it
+callerproof init your-org/web-app ../billing   # writes the configuration and a pull request workflow
 callerproof check
 ```
 

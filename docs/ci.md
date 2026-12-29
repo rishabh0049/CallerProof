@@ -39,6 +39,9 @@ For a stronger supply chain, pin both actions to a commit SHA or a release tag.
 The `exit-code` output is `0`, `1` or `2`, as for the command line. The action uses Node.js 24 and
 needs a Linux runner.
 
+The comment shows each difference and, for a newly failing test, the end of its output. In a monorepo, use the
+action once per library with its own `library` and `config`; each gets its own comment and report.
+
 ### What it compares
 
 The baseline is the library at the pull request's base commit; the candidate is the pull request. Both
@@ -81,7 +84,7 @@ Run `callerproof check` on your own machine for the details.
 ### Keys for shared memory, a model or PostgreSQL
 
 Pass them to the step as environment variables, from secrets. They are read by CallerProof and never
-passed into the sandbox:
+passed into the sandbox. For a Meko server of your own, also set `MEKO_URL`:
 
 ```yaml
 - uses: rishabh0049/CallerProof@main

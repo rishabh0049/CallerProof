@@ -73,6 +73,12 @@ Test names, error messages and arguments are attacker controlled.
 Calls whose arguments or results look like credentials are dropped, not masked, before anything is
 stored. Detection is pattern based and cannot be complete: treat ledgers and datapacks as sensitive.
 
+### Shared memory key
+
+A Meko Cloud key opens its owner's whole account, while the address it would be sent to sits in a file that any
+branch can edit. The key goes only to loopback, to Meko Cloud, or to a host the user names in `MEKO_URL`, never
+over plain HTTP to another machine, and redirects are refused.
+
 ### The dashboard
 
 Read-only, checks the `Host` header (against DNS rebinding), accepts only `GET` and `HEAD`, compares
@@ -89,8 +95,9 @@ summary and comment carry counts only.
 ## Not defended against
 
 - A library that deliberately fakes results: it shares a process with the replayer.
-- A hostile `callerproof.config.json` on your own machine: it names the commands, consumers and the
-  servers that receive your keys. Treat it like a `package.json` script.
+- A hostile `callerproof.config.json` on your own machine: it names the commands, the consumers and, with
+  `investigator.baseUrl`, the server that receives `CALLERPROOF_LLM_API_KEY`. Treat it like a `package.json`
+  script.
 - Kernel vulnerabilities reachable from a container or user namespace. Use a disposable machine for
   code you actively distrust.
 - Malicious packages that act only when installed on a developer's machine by other tools.

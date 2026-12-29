@@ -17,6 +17,12 @@ whose calls have not changed is not stored again, and a fact already published i
 
 Only changes confirmed by a reproduction script become facts.
 
+The trace lists what differed, with the value before and after. A change accepted with
+[`callerproof accept`](cli.md) appears in it with the reason given. In a run of an unmerged change the reason is marked as proposed, because
+nobody has reviewed it yet.
+
+Contracts over 900 KiB are stored compressed, to stay under the size Meko Cloud returns inline.
+
 ## Set up
 
 1. Install and start Meko, following [its instructions](https://github.com/yugabyte/meko). A local
@@ -35,9 +41,16 @@ Only changes confirmed by a reproduction script become facts.
 
 4. `callerproof doctor` should report `ok  memory`.
 
-To share between people, point everyone at the same server and datapack. A server on another machine
-should be reached over `https`, and since the key is sent to whatever `url` says, run CallerProof only
-in checkouts whose configuration you trust.
+To share between people, point everyone at the same server and datapack. For Meko Cloud, set `url` to
+`https://mcp.mekodata.ai/mcp` and `MEKO_API_KEY` to an API key from your account. The cloud plans meter stored
+turns and searches; CallerProof stores one turn per run, and one for each new contract, fact and explanation.
+
+For a server of your own on another machine, use `https` and name it in your environment as well. The key is not
+sent to an address that only the configuration file names:
+
+```sh
+export MEKO_URL=https://meko.your-company.example/mcp
+```
 
 Both sides need this setting: a consumer's repository needs its own `callerproof.config.json` with
 `memory.provider` set to `meko`, or `record` keeps the contract locally.

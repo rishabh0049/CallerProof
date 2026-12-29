@@ -106,7 +106,9 @@ between runs.
 | `url`      | `"http://127.0.0.1:7777/mcp"` | Meko MCP endpoint                |
 | `datapack` | server default                | Datapack to share with your team |
 
-The key is read from `MEKO_API_KEY`. See [Shared memory](memory.md).
+The key is read from `MEKO_API_KEY`. It is sent only to this machine, to Meko Cloud (`mcp.mekodata.ai`), or to
+the server named in `MEKO_URL`, which also overrides `url`. A configuration file alone cannot direct your key
+elsewhere. See [Shared memory](memory.md).
 
 ## `investigator`
 
@@ -159,6 +161,7 @@ later, different change to the same call is reported again.
 | ----------------- | ------------------------------------------------------ |
 | `DATABASE_URL`    | PostgreSQL ledger                                      |
 | `MEKO_API_KEY`    | Shared memory                                          |
+| `MEKO_URL`        | A Meko server of your own; overrides `memory.url`      |
 | `CALLERPROOF_LOG` | `silent`, `error`, `warn`, `info` (default) or `debug` |
 | `NO_COLOR`        | Disable colour                                         |
 | `FORCE_COLOR`     | Colour even when not writing to a terminal             |
