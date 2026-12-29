@@ -31,12 +31,56 @@ function shape(value: Encoded | undefined): string {
   const { $ } = value as { $: string };
   if ($ === 'number') return 'number';
   if ($ === 'digest') return 'string';
-  if ($ === 'instance') return `instance:${String((value as { class?: unknown }).class)}`;
   return $;
+}
+
+type Entry = [string, unknown];
+
+const isPublic = ([key, value]: Entry) =>
+  !/^[_$~]/.test(key) && (value as { $?: unknown } | null)?.$ !== 'function';
+
+/**
+ * A library object differs between releases in ways no caller sees: private
+ * state, methods, and properties the new release added. Only what was public
+ * before is held against the new one.
+ */
+function comparable(before: unknown, after: unknown): [unknown, unknown] {
+  if (Array.isArray(before) && Array.isArray(after) && before.length === after.length) {
+    const pairs = before.map((item, i) => comparable(item, after[i]));
+    return [pairs.map(([a]) => a), pairs.map(([, b]) => b)];
+  }
+  const a = before as { $?: unknown; e?: Entry[] } | null;
+  const b = after as { $?: unknown; e?: Entry[] } | null;
+  // A getter is never run, so nothing is known about what it returns.
+  if (a?.$ === 'accessor' || b?.$ === 'accessor') return [null, null];
+  // Nor is a returned function, and how many parameters it declares is no behaviour.
+  if (a?.$ === 'function' && b?.$ === 'function') return [null, null];
+  if (!a?.e || !b?.e || a.$ !== b.$ || (a.$ !== 'object' && a.$ !== 'instance')) {
+    return [before, after];
+  }
+  const instance = a.$ === 'instance';
+  const old = new Map(instance ? a.e.filter(isPublic) : a.e);
+  const next = new Map(instance ? b.e.filter(([key]) => old.has(key)) : b.e);
+  for (const [key, value] of old) {
+    if (!next.has(key)) continue;
+    const [x, y] = comparable(value, next.get(key));
+    old.set(key, x);
+    next.set(key, y);
+  }
+  return [
+    { ...a, e: [...old] },
+    { ...b, e: [...next] },
+  ];
 }
 
 export function classify(before: Replayed, after: Replayed): ChangeKind | undefined {
   if (fingerprint(before) === fingerprint(after)) return undefined;
+  if (before.outcome.type === after.outcome.type) {
+    const [a, b] = comparable(before.outcome.value ?? null, after.outcome.value ?? null);
+    const same = fingerprint({ ...before, outcome: { ...before.outcome, value: a as Encoded } });
+    const now = fingerprint({ ...after, outcome: { ...after.outcome, value: b as Encoded } });
+    if (same === now) return undefined;
+  }
   const { outcome: old } = before;
   const { outcome: next } = after;
   if (next.type === 'missing') return 'removed';

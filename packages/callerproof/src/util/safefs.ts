@@ -8,7 +8,7 @@
  * user owns. Everything here refuses to leave the workspace.
  */
 
-import { chmodSync, constants, readdirSync, rmSync } from 'node:fs';
+import { chmodSync, constants, cpSync, lstatSync, readdirSync, rmSync } from 'node:fs';
 import {
   cp,
   lstat,
@@ -186,12 +186,13 @@ export async function copySource(from: string, to: string): Promise<void> {
 
 /** Full copy of an installed tree, preserving relative symlinks such as node_modules/.bin. */
 export async function cloneTree(from: string, to: string): Promise<void> {
-  await cp(from, to, {
+  // The asynchronous copy is many times slower over a tree of small files.
+  cpSync(from, to, {
     recursive: true,
     verbatimSymlinks: true,
     preserveTimestamps: true,
-    filter: async (source) => {
-      const stats = await lstat(source);
+    filter: (source) => {
+      const stats = lstatSync(source);
       return stats.isFile() || stats.isDirectory() || stats.isSymbolicLink();
     },
   });

@@ -54,6 +54,7 @@ function createState() {
     perExport: new Map(),
     skipped: new Map(),
     refs: new WeakMap(), // library-created object -> id of the record that made it
+    origins: new WeakMap(), // library-created object -> export path that made it
     unwrapped: new WeakMap(), // wrapper -> original
     wrapped: new WeakMap(), // original -> wrapper per export path
     patched: new WeakSet(),
@@ -93,17 +94,33 @@ const unwrap = (value) => {
 
 const refOf = (value) => state().refs.get(value);
 
+/** True when this consumer file is an ES module, so it loads the library with `import`. */
+function isModuleFile(file) {
+  if (/\.m[jt]s$/.test(file)) return true;
+  if (/\.c[jt]s$/.test(file)) return false;
+  const s = state();
+  for (let dir = s.path.dirname(file); ; dir = s.path.dirname(dir)) {
+    try {
+      return (
+        JSON.parse(s.fs.readFileSync(s.path.join(dir, 'package.json'), 'utf8')).type === 'module'
+      );
+    } catch {}
+    if (s.path.dirname(dir) === dir) return false;
+  }
+}
+
 /** First stack frame that belongs to the consumer, as "file:line". */
 function callerLocation(config) {
   const lines = String(new Error().stack).split('\n').slice(1);
   for (const line of lines) {
     const match = line.match(/\(?((?:file:\/\/)?\/[^():]+):(\d+):\d+\)?\s*$/);
     if (!match) continue;
+    if (/\(node:|\bat node:/.test(line)) return { internal: true };
     const file = match[1].replace(/^file:\/\//, '');
     if (file.includes('/__callerproof__/') || file === __filename) continue;
     if (file.startsWith(`${config.libDir}/`)) return { internal: true };
     const root = `${config.root}/`;
-    return { at: `${file.startsWith(root) ? file.slice(root.length) : file}:${match[2]}` };
+    return { file, at: `${file.startsWith(root) ? file.slice(root.length) : file}:${match[2]}` };
   }
   return {};
 }
@@ -128,9 +145,13 @@ function prepare(config, call) {
     const snapshot = snapshotOf(call.args);
     // Only stateless calls are de-duplicated. Constructors and methods are all
     // kept, in order, so that an instance can be rebuilt exactly on replay.
+    const caller = callerLocation(config);
+    if (caller.internal) return undefined;
+    const via =
+      config.format === 'cjs' && caller.file && isModuleFile(caller.file) ? 'import' : undefined;
     const key =
       call.kind === 'call'
-        ? codec.canonical([config.entry, call.path, call.self, args])
+        ? codec.canonical([config.entry, call.path, call.self, args, via ?? ''])
         : undefined;
     // A repeat adds nothing, unless it returns a new object to follow.
     if (key !== undefined && s.seen.has(key) && !s.makers.has(key)) return undefined;
@@ -139,8 +160,6 @@ function prepare(config, call) {
       skip(config, exportName, 'capped');
       return undefined;
     }
-    const caller = callerLocation(config);
-    if (caller.internal) return undefined;
     if (key !== undefined) s.seen.add(key);
     s.perExport.set(exportName, used + 1);
     s.total++;
@@ -154,6 +173,7 @@ function prepare(config, call) {
       self: call.self,
       ref: call.ref,
       at: caller.at,
+      via,
       snapshot,
       key,
     };
@@ -163,13 +183,13 @@ function prepare(config, call) {
   }
 }
 
-function finish(config, pre, type, value, liveArgs) {
+function finish(config, pre, type, value, liveArgs, receiver) {
   if (!pre) return;
   try {
-    const encoded =
-      type === 'throw' || type === 'reject'
-        ? codec.encodeError(value)
-        : codec.encode(value, { mode: 'result' });
+    let encoded;
+    if (type === 'throw' || type === 'reject') encoded = codec.encodeError(value);
+    else if (receiver !== undefined && value === receiver) encoded = { $: 'self' };
+    else encoded = codec.encode(value, { mode: 'result' });
     const { snapshot, key, ...record } = pre;
     record.outcome = { type, value: encoded };
     if (liveArgs) {
@@ -236,11 +256,15 @@ function track(config, value, pre) {
     const path = pre.path.slice(0, 3);
     if (plain) {
       if (!s.patched.has(value)) patchOwnMethods(config, value, path);
-    } else if (!s.patched.has(proto) && !isPlatformPrototype(proto)) {
-      if (typeof value.then !== 'function') patchPrototypes(config, proto, path);
+    } else if (!isPlatformPrototype(proto) && typeof value.then !== 'function') {
+      if (!s.patched.has(proto)) patchPrototypes(config, proto, path);
+      if (!s.patched.has(value)) patchOwnMethods(config, value, path);
     }
     if (!s.patched.has(plain ? value : proto)) return;
-    if (!s.refs.has(value)) s.refs.set(value, pre.id);
+    if (!s.refs.has(value)) {
+      s.refs.set(value, pre.id);
+      s.origins.set(value, path);
+    }
     if (pre.key !== undefined) s.makers.add(pre.key);
   } catch {}
 }
@@ -260,7 +284,7 @@ function observe(config, call, invoke) {
   }
   s.depth--;
   if (pre && result !== null && typeof result === 'object' && isNativePromise(result)) {
-    return result.then(
+    const derived = result.then(
       (value) => {
         track(config, value, pre);
         finish(config, pre, 'resolve', value, call.args);
@@ -271,9 +295,15 @@ function observe(config, call, invoke) {
         throw error;
       },
     );
+    try {
+      for (const name of Object.getOwnPropertyNames(result)) {
+        Object.defineProperty(derived, name, Object.getOwnPropertyDescriptor(result, name));
+      }
+    } catch {}
+    return derived;
   }
   track(config, result, pre);
-  finish(config, pre, 'return', result, call.args);
+  finish(config, pre, 'return', result, call.args, call.receiver);
   return result;
 }
 
@@ -314,7 +344,15 @@ function methodRecorder(config, original, path) {
     const self = unwrap(this);
     const realArgs = args.map(unwrap);
     if (ref === undefined || s.depth > 0) return Reflect.apply(original, self, realArgs);
-    const call = { kind: 'method', path, args: realArgs, self: 'instance', ref };
+    const origin = s.origins.get(this);
+    const call = {
+      kind: 'method',
+      path: origin ? [...origin, path[path.length - 1]] : path,
+      args: realArgs,
+      self: 'instance',
+      ref,
+      receiver: self,
+    };
     return observe(config, call, () => Reflect.apply(original, self, realArgs));
   }
   Object.defineProperty(recorded, 'name', { value: original.name, configurable: true });
@@ -336,6 +374,27 @@ function rememberWrapper(original, path, wrapper) {
   wrapped.get(original).set(path.join('.'), wrapper);
 }
 
+function holds(object, name, value) {
+  try {
+    return name !== undefined && object !== null && typeof object === 'object'
+      ? object[name] === value
+      : false;
+  } catch {
+    return false;
+  }
+}
+
+/** A method that a class instance gets from its prototype. */
+function inheritedMethod(object, name) {
+  let proto = Object.getPrototypeOf(object);
+  while (proto && proto !== Object.prototype && !isPlatformPrototype(proto)) {
+    const descriptor = Object.getOwnPropertyDescriptor(proto, name);
+    if (descriptor) return typeof descriptor.value === 'function' && name !== 'constructor';
+    proto = Object.getPrototypeOf(proto);
+  }
+  return false;
+}
+
 function wrapFunction(config, fn, path, parent) {
   const s = state();
   // Per path, so that `lib.parse` is recorded as such even when it is `lib` itself.
@@ -355,14 +414,20 @@ function wrapFunction(config, fn, path, parent) {
       const realThis = unwrap(thisArg);
       const realArgs = args.map(unwrap);
       if (state().depth > 0) return Reflect.apply(target, realThis, realArgs);
+      // `import * as x` calls through a copy of the namespace, which holds the wrapper.
       const self =
         thisArg === undefined || thisArg === null || thisArg === globalThis
           ? 'none'
           : parent && (thisArg === parent.wrapper() || thisArg === parent.original)
             ? 'parent'
-            : parent
-              ? 'custom'
-              : 'none';
+            : // `import * as x` calls through a copy of the namespace holding the wrapper.
+              holds(thisArg, path.at(-1), proxy)
+              ? parent
+                ? 'parent'
+                : 'none'
+              : parent
+                ? 'custom'
+                : 'none';
       return observe(config, { kind: 'call', path, args: realArgs, self }, () =>
         Reflect.apply(target, realThis, realArgs),
       );
@@ -404,6 +469,9 @@ function wrapObject(config, object, path) {
       const value = Reflect.get(target, property, target);
       if (typeof property !== 'string' || property === '__proto__') return value;
       const descriptor = Object.getOwnPropertyDescriptor(target, property);
+      // An exported instance (`module.exports = new Client()`) has its methods on the class.
+      if (!descriptor && typeof value === 'function' && inheritedMethod(target, property))
+        return wrapMember(config, value, [...path, property], parent);
       if (!descriptor || !canReplace(descriptor)) return value;
       return wrapMember(config, value, [...path, property], parent);
     },
@@ -424,7 +492,12 @@ function wrapMember(config, value, path, parent) {
     ) {
       const proto = Object.getPrototypeOf(value);
       const plain = proto === null || Object.getPrototypeOf(proto) === null;
-      if (plain) return wrapObject(config, value, path);
+      // The export itself, or one named export, may be a ready-made instance.
+      if (
+        plain ||
+        (path.length <= 1 && !isPlatformPrototype(proto) && typeof value.then !== 'function')
+      )
+        return wrapObject(config, value, path);
     }
     recordRead(config, path, value);
   } catch {}
@@ -445,6 +518,7 @@ function recordRead(config, path, value, imported = false) {
     id: `${s.suffix}:${++s.seq}`,
     entry: config.entry,
     format: config.format,
+    via: config.format === 'cjs' && caller.file && isModuleFile(caller.file) ? 'import' : undefined,
     kind: 'read',
     path,
     args: [],

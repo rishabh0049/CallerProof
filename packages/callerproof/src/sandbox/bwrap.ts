@@ -113,7 +113,7 @@ export function bwrapArgs(
           '/etc/hosts',
           '/etc/hosts',
         ]
-      : []),
+      : ['--ro-bind', path.join(path.dirname(passwd), 'hosts'), '/etc/hosts']),
     '--ro-bind',
     passwd,
     '/etc/passwd',

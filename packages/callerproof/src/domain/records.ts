@@ -85,17 +85,52 @@ export function mergeRecords(records: readonly CallRecord[]): CallRecord[] {
   return records.filter((record) => kept.has(record.id));
 }
 
+const indexes = new WeakMap<
+  readonly CallRecord[],
+  {
+    byId: Map<string, CallRecord>;
+    onInstance: Map<string, CallRecord[]>;
+    /** Where each method call stands among the calls on its instance. */
+    position: Map<string, number>;
+  }
+>();
+
+/** Built once per list: asking for every record's history must stay quick. */
+function indexOf(records: readonly CallRecord[]) {
+  let index = indexes.get(records);
+  if (!index) {
+    index = {
+      byId: new Map(records.map((r) => [r.id, r])),
+      onInstance: new Map(),
+      position: new Map(),
+    };
+    for (const record of records) {
+      if (record.kind !== 'method' || record.ref === undefined) continue;
+      const list = index.onInstance.get(record.ref) ?? [];
+      index.position.set(record.id, list.length);
+      list.push(record);
+      index.onInstance.set(record.ref, list);
+    }
+    indexes.set(records, index);
+  }
+  return index;
+}
+
 /** Records needed, in order, to rebuild the state `target` was called in. */
 export function historyOf(target: CallRecord, records: readonly CallRecord[]): CallRecord[] {
-  const byId = new Map(records.map((record) => [record.id, record]));
+  const { byId, onInstance, position } = indexOf(records);
   const needed = new Set<string>();
+  /** How far into each instance's calls have been taken, so none is walked twice. */
+  const taken = new Map<string, number>();
   const visit = (record: CallRecord) => {
     for (const id of dependencies(record, byId)) need(byId.get(id) as CallRecord);
     if (record.ref === undefined) return;
     // Earlier calls on the same instance may have changed its state.
-    for (const other of records) {
-      if (other.id === record.id) break;
-      if (other.kind === 'method' && other.ref === record.ref) need(other);
+    const calls = onInstance.get(record.ref) ?? [];
+    const end = position.get(record.id) ?? calls.length;
+    for (let next = taken.get(record.ref) ?? 0; next < end; next = taken.get(record.ref) ?? end) {
+      taken.set(record.ref, next + 1);
+      need(calls[next] as CallRecord);
     }
   };
   const need = (record: CallRecord) => {

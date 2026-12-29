@@ -56,6 +56,7 @@ export async function replay(
   session: Session,
   harness: Harness,
   records: readonly CallRecord[],
+  env: Record<string, string> = {},
 ): Promise<ReplayOutput> {
   const results = new Map<string, Replayed>();
   const unavailable = new Set<string>();
@@ -76,6 +77,7 @@ export async function replay(
       workspace: harness.dir,
       command: ['node', 'replay.cjs', input, output],
       network: false,
+      env,
       readOnly: true,
       writable: [dir],
       timeoutMs: session.timeoutMs,

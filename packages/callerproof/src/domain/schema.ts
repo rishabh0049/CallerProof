@@ -54,6 +54,8 @@ export const callRecordSchema = z.object({
   id: z.string().max(100),
   entry: z.string().max(300),
   format: z.enum(['cjs', 'esm']),
+  /** Set when an ES module consumer loaded a CommonJS entry. */
+  via: z.literal('import').optional(),
   kind: z.enum(['call', 'construct', 'method', 'read']),
   path: exportPath,
   args: z.array(encoded).max(32),
@@ -85,6 +87,7 @@ export const contractSchema = z.object({
   library: z.string().max(214).regex(PACKAGE_NAME),
   libraryVersion: z.string().max(100),
   consumer: z.string().min(1).max(100),
+  package: z.string().max(214).optional(),
   revision: z.string().max(100).optional(),
   // Compared to pick the newest, so only real timestamps may take part.
   recordedAt: z.iso.datetime({ offset: true }),

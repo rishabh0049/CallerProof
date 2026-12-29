@@ -6,7 +6,13 @@
  */
 
 import { type Accepted, applyAccepted } from '../domain/accept.js';
-import { classify, commonChange, fingerprint, makeDivergence } from '../domain/compare.js';
+import {
+  classify,
+  commonChange,
+  fingerprint,
+  makeDivergence,
+  type Replayed,
+} from '../domain/compare.js';
 import { reproScript } from '../domain/format.js';
 import { historyOf } from '../domain/records.js';
 import type { CallRecord, Divergence } from '../domain/types.js';
@@ -43,12 +49,16 @@ export async function diffBehaviour(input: {
   strict: boolean;
   /** Changes already acknowledged. They are marked, and do not use up the report's room. */
   accepted?: readonly Accepted[] | undefined;
+  /** The consumer's configured environment, which its results may depend on. */
+  env?: Record<string, string> | undefined;
 }): Promise<BehaviourDiff> {
   const { session, consumer, records, baseline, candidate, strict, accepted = [] } = input;
+  // NODE_OPTIONS usually loads files of the consumer's project, which a replay does not have.
+  const { NODE_OPTIONS: _, ...env } = input.env ?? {};
   const acknowledged = new Set(accepted.map((item) => item.id));
   let open = 0;
-  const first = await replay(session, baseline, records);
-  const second = await replay(session, baseline, records);
+  const first = await replay(session, baseline, records, env);
+  const second = await replay(session, baseline, records, env);
 
   const faithful = records.filter((record) => {
     const a = first.results.get(record.id);
@@ -58,18 +68,20 @@ export async function diffBehaviour(input: {
     return !strict || fingerprint(a) === fingerprint(record);
   });
 
-  const next = await replay(session, candidate, records);
+  const next = await replay(session, candidate, records, env);
   const differing = faithful.filter((record) => {
     const before = first.results.get(record.id);
     const after = next.results.get(record.id);
     return before && after && classify(before, after) !== undefined;
   });
-  const confirm = differing.length ? await replay(session, candidate, records) : undefined;
+  const confirm = differing.length ? await replay(session, candidate, records, env) : undefined;
+  const unsteady = await findUnsteady({ ...input, env }, differing, first.results, next.results);
 
   // No answer is not the same answer.
   let unchecked = faithful.filter((record) => !next.results.has(record.id)).length;
   const divergences = new Map<string, Divergence>();
   for (const record of differing) {
+    if (unsteady.has(record.id)) continue;
     const before = first.results.get(record.id);
     const after = next.results.get(record.id);
     const again = confirm?.results.get(record.id);
@@ -105,17 +117,58 @@ export async function diffBehaviour(input: {
   applyAccepted(found, accepted);
   // Open changes first: only so many reproductions are verified.
   found.sort((a, b) => Number(Boolean(a.accepted)) - Number(Boolean(b.accepted)));
-  await prove(session, baseline, candidate, records, found);
+  await prove(session, baseline, candidate, records, found, env);
   const needed = new Set(
     faithful.flatMap((record) => [record.id, ...historyOf(record, records).map((r) => r.id)]),
   );
   return {
     divergences: found,
     reproducible: records.filter((record) => needed.has(record.id)),
-    replayed: faithful.length,
-    unreproducible: records.length - faithful.length,
+    replayed: faithful.length - unsteady.size,
+    unreproducible: records.length - faithful.length + unsteady.size,
     unchecked,
   };
+}
+
+/** How many more times a difference must hold before it is believed. */
+const RECHECKS = 5;
+
+/**
+ * Two agreeing runs are not enough for a result picked at random from a few: they
+ * agree by chance. Calls that look different are run again on both versions.
+ */
+async function findUnsteady(
+  input: {
+    session: Session;
+    records: readonly CallRecord[];
+    baseline: Harness;
+    candidate: Harness;
+    env?: Record<string, string> | undefined;
+  },
+  differing: readonly CallRecord[],
+  before: ReadonlyMap<string, Replayed>,
+  after: ReadonlyMap<string, Replayed>,
+): Promise<Set<string>> {
+  const { session, records, baseline, candidate, env } = input;
+  const unsteady = new Set<string>();
+  if (differing.length === 0) return unsteady;
+  const wanted = new Set(
+    differing.flatMap((record) => [record.id, ...historyOf(record, records).map((r) => r.id)]),
+  );
+  const subset = records.filter((record) => wanted.has(record.id));
+  // Only whether a call still differs the same way: messages with a time in them vary.
+  const kind = (a: Replayed | undefined, b: Replayed | undefined) => a && b && classify(a, b);
+  for (let round = 0; round < RECHECKS; round++) {
+    const old = await replay(session, baseline, subset, env);
+    const now = await replay(session, candidate, subset, env);
+    for (const { id } of differing) {
+      const was = before.get(id);
+      const again = old.results.get(id);
+      if (!was || !again || fingerprint(was) !== fingerprint(again)) unsteady.add(id);
+      else if (kind(was, now.results.get(id)) !== kind(was, after.get(id))) unsteady.add(id);
+    }
+  }
+  return unsteady;
 }
 
 /** Attach a standalone script to each distinct change and check it on both versions. */
@@ -125,6 +178,7 @@ async function prove(
   candidate: Harness,
   records: readonly CallRecord[],
   divergences: Divergence[],
+  env: Record<string, string> | undefined,
 ): Promise<void> {
   const groups = new Set<string>();
   for (const divergence of divergences) {
@@ -141,6 +195,7 @@ async function prove(
         workspace: harness.dir,
         command: ['node', file],
         network: false,
+        env: env ?? {},
         readOnly: true,
         timeoutMs: 30_000,
       });

@@ -70,8 +70,10 @@ function encode(value, options = {}) {
   const refOf = options.refOf || (() => undefined);
   const seen = new Set();
   let nodes = 0;
+  let cut = false;
 
   const fail = (reason, placeholder) => {
+    if (reason === 'too_large' || reason === 'too_deep') cut = true;
     if (lossy) return placeholder;
     throw new Unsupported(reason);
   };
@@ -194,7 +196,14 @@ function encode(value, options = {}) {
     return out;
   }
 
-  return visit(value, 0);
+  const encoded = visit(value, 0);
+  if (!cut || !lossy) return encoded;
+  try {
+    const bytes = require('node:v8').serialize(value);
+    return { $: 'large', sha256: digest(bytes) };
+  } catch {
+    return encoded;
+  }
 }
 
 function encodeError(error) {
@@ -208,6 +217,9 @@ function encodeError(error) {
   };
   if (typeof error.code === 'string' || typeof error.code === 'number')
     out.code = String(error.code);
+  // What HTTP clients and servers branch on.
+  const status = error.statusCode ?? error.status;
+  if (typeof status === 'number') out.status = status;
   return out;
 }
 
@@ -297,9 +309,12 @@ function canonical(encoded) {
   if (encoded === null || typeof encoded !== 'object') return JSON.stringify(encoded);
   if (Array.isArray(encoded)) return `[${encoded.map(canonical).join(',')}]`;
   if ((encoded.$ === 'object' || encoded.$ === 'instance') && Array.isArray(encoded.e)) {
-    const sorted = [...encoded.e].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    // Of a class instance, the name is often minified and "_x" or "$x" is private.
+    const kept =
+      encoded.$ === 'instance' ? encoded.e.filter(([k]) => !/^[_$]/.test(k)) : [...encoded.e];
+    const sorted = kept.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     const body = sorted.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',');
-    return `{${encoded.$}:${JSON.stringify(encoded.class ?? '')}${encoded.bare ? 'bare' : ''}:${body}}`;
+    return `{${encoded.$}:${encoded.bare ? 'bare' : ''}:${body}}`;
   }
   const keys = Object.keys(encoded).sort();
   return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(encoded[k])}`).join(',')}}`;

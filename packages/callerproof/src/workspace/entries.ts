@@ -147,11 +147,17 @@ export async function findEntries(
   const found = new Map<string, EntryFile>();
   for (const specifier of [name, ...specifiers.filter((s) => s.startsWith(`${name}/`)).sort()]) {
     const subpath = specifier === name ? '.' : `.${specifier.slice(name.length)}`;
-    for (const condition of ['require', 'import']) {
+    // A test environment that imitates a browser loads the browser build.
+    for (const [condition, platform] of [
+      ['require', 'node'],
+      ['import', 'node'],
+      ['require', 'browser'],
+      ['import', 'browser'],
+    ] as const) {
       let file: string | undefined;
       if (pkg.exports !== undefined && pkg.exports !== null) {
         // Node also honours "module-sync", for require and import alike.
-        const conditions = new Set([condition, 'node', 'module-sync']);
+        const conditions = new Set([condition, platform, 'module-sync']);
         const target = resolveExports(pkg.exports, subpath, conditions);
         if (typeof target === 'string') file = path.resolve(libDir, target);
       } else {

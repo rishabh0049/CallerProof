@@ -90,6 +90,15 @@ export function withReporter(
   }
 }
 
+/** The reporter flag is added to the consumer's options, not put in their place. */
+function joinNodeOptions(
+  own: Record<string, string>,
+  added: Record<string, string>,
+): Record<string, string> {
+  const options = [own.NODE_OPTIONS, added.NODE_OPTIONS].filter(Boolean).join(' ');
+  return { ...own, ...added, ...(options ? { NODE_OPTIONS: options } : {}) };
+}
+
 export async function runTests(input: {
   sandbox: Sandbox;
   root: string;
@@ -111,7 +120,7 @@ export async function runTests(input: {
     workspace: root,
     command: plan.command,
     network: false,
-    env: { ...env, ...plan.env },
+    env: joinNodeOptions(env, plan.env),
     timeoutMs,
   });
   const output = clean(`${result.stdout}\n${result.stderr}`);

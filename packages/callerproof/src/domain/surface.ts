@@ -15,6 +15,8 @@ export function diffSurface(
     const next = after.get(format);
     if (!next) continue;
     for (const name of new Set([...old.keys(), ...next.keys()])) {
+      // Added by Node itself to every CommonJS namespace.
+      if (name === 'module.exports') continue;
       const change = !next.has(name)
         ? 'removed'
         : !old.has(name)

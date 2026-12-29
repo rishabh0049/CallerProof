@@ -15,6 +15,8 @@ export interface CallRecord {
   id: string;
   entry: string;
   format: ModuleFormat;
+  /** Set when an ES module consumer loaded a CommonJS entry. */
+  via?: 'import' | undefined;
   kind: CallKind;
   path: string[];
   args: Encoded[];
@@ -33,6 +35,8 @@ export interface Contract {
   library: string;
   libraryVersion: string;
   consumer: string;
+  /** The consumer's package name, when its configured name may differ. */
+  package?: string | undefined;
   revision?: string | undefined;
   recordedAt: string;
   calls: CallRecord[];
@@ -146,4 +150,14 @@ export interface Run {
   surface: SurfaceChange[];
   explanations: Explanation[];
   warnings: string[];
+  /** What shared memory contributed to this run, and what it was given. */
+  memory?: MemoryUse | undefined;
+}
+
+export interface MemoryUse {
+  name: string;
+  contractsRead: number;
+  contractsShared: number;
+  factsShared: number;
+  decisionTraced: boolean;
 }

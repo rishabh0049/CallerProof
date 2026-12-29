@@ -113,11 +113,12 @@ async function main() {
   const emit = (line) => fs.writeSync(out, `${JSON.stringify(line)}\n`);
 
   const modules = new Map();
-  const load = async (entry, format) => {
+  const load = async (entry, format, via) => {
     if (!isAllowedEntry(entry, library)) throw new Unavailable('forbidden_entry');
-    const key = `${format}:${entry}`;
+    const imported = format === 'cjs' && via === 'import';
+    const key = `${format}:${imported}:${entry}`;
     if (!modules.has(key)) {
-      modules.set(key, format === 'esm' ? await import(entry) : require(entry));
+      modules.set(key, format === 'esm' || imported ? await import(entry) : require(entry));
     }
     return modules.get(key);
   };
@@ -164,7 +165,7 @@ async function main() {
 async function run(record, context) {
   let module;
   try {
-    module = await context.load(record.entry, record.format);
+    module = await context.load(record.entry, record.format, record.via);
   } catch (error) {
     if (error instanceof Unavailable) throw error;
     return { outcome: { type: 'load_error', value: codec.encodeError(error) } };
@@ -180,6 +181,13 @@ async function run(record, context) {
     if (isMissing(method) || typeof method !== 'function') return { outcome: { type: 'missing' } };
     if (EVALUATORS.has(method)) throw new Unavailable('forbidden_path');
     return call(method, instance, record, context);
+  }
+
+  // What `import x from` gives the consumer; a named import comes from the namespace.
+  if (record.via === 'import' && module.default !== undefined) {
+    const [first] = record.path;
+    if (first === undefined || first in Object(module.default) || !(first in module))
+      module = module.default;
   }
 
   let parent;
@@ -231,10 +239,11 @@ async function call(fn, self, record, context) {
     }
     if (type !== 'reject' && value !== null && typeof value === 'object')
       context.live.set(record.id, value);
-    outcome = {
-      type,
-      value: type === 'reject' ? codec.encodeError(value) : codec.encode(value, { mode: 'result' }),
-    };
+    let encoded;
+    if (type === 'reject') encoded = codec.encodeError(value);
+    else if (record.kind === 'method' && value === self) encoded = { $: 'self' };
+    else encoded = codec.encode(value, { mode: 'result' });
+    outcome = { type, value: encoded };
   } catch (error) {
     outcome = { type: 'throw', value: codec.encodeError(error) };
   }

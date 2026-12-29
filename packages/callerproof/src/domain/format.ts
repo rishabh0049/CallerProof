@@ -77,6 +77,10 @@ export function toSource(value: Encoded, refs: ReadonlyMap<string, string> = new
     }
     case 'function':
       return '/* function */ undefined';
+    case 'self':
+      return '/* itself */ undefined';
+    case 'large':
+      return `/* a large value, sha256 ${safeComment(tagged.sha256)} */ undefined`;
     case 'unstable':
       return '/* differs from run to run */ undefined';
     case 'digest':
@@ -152,10 +156,24 @@ export function describeChange(change: Divergence): { before: string; after: str
       : 'leaves the arguments as they were';
     return `${text} and ${left}`;
   };
-  return {
-    before: side(change.before, change.argsAfter?.before),
-    after: side(change.after, change.argsAfter?.after),
-  };
+  return focus(
+    side(change.before, change.argsAfter?.before),
+    side(change.after, change.argsAfter?.after),
+  );
+}
+
+/** Reports cut long values short, which must not cut off the difference. */
+function focus(before: string, after: string): { before: string; after: string } {
+  const HEAD = 24;
+  const CONTEXT = 40;
+  let same = 0;
+  while (same < before.length && before[same] === after[same]) same++;
+  if (same <= HEAD + CONTEXT * 2) return { before, after };
+  let from = same - CONTEXT;
+  // Not between the halves of a surrogate pair.
+  if (/[\udc00-\udfff]/.test(before[from] ?? '')) from--;
+  const skip = (text: string) => `${text.slice(0, HEAD)}…${text.slice(from)}`;
+  return { before: skip(before), after: skip(after) };
 }
 
 /**
@@ -168,7 +186,7 @@ export function reproScript(call: CallRecord, history: readonly CallRecord[]): s
   const refs = new Map<string, string>();
 
   const moduleFor = (record: CallRecord) => {
-    const key = `${record.format}:${record.entry}`;
+    const key = `${record.format}:${record.via ?? ''}:${record.entry}`;
     let name = entries.get(key);
     if (!name) {
       name = entries.size === 0 ? 'lib' : `lib${entries.size + 1}`;
@@ -176,7 +194,9 @@ export function reproScript(call: CallRecord, history: readonly CallRecord[]): s
       lines.push(
         record.format === 'esm'
           ? `const ${name} = await import(${literal(record.entry)});`
-          : `const ${name} = require(${literal(record.entry)});`,
+          : record.via === 'import'
+            ? `const ${name} = await import(${literal(record.entry)}).then((m) => m.default ?? m);`
+            : `const ${name} = require(${literal(record.entry)});`,
       );
     }
     return name;
