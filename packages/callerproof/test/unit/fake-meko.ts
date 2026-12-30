@@ -18,6 +18,8 @@ export class FakeMeko implements ToolCaller {
   artifacts = new Map<string, string>();
   memories: Array<{ id: string; text: string; promoted: boolean }> = [];
   calls: string[] = [];
+  /** Meko Cloud returns a stored JSON message as an object. */
+  parsesJson = false;
 
   async call(name: string, args: Record<string, unknown>): Promise<unknown> {
     this.calls.push(name);
@@ -44,6 +46,7 @@ export class FakeMeko implements ToolCaller {
         const offset = Number(args.offset ?? 0);
         const limit = Number(args.limit ?? 200);
         return {
+          datapack_id: 'pack',
           has_more: offset + limit < this.conversations.length,
           conversations: this.conversations
             .slice(offset, offset + limit)
@@ -59,10 +62,14 @@ export class FakeMeko implements ToolCaller {
       }
       case 'conversation_get':
         return {
-          messages: conversation().messages.slice(
-            Number(args.offset),
-            Number(args.offset) + Number(args.limit),
-          ),
+          messages: conversation()
+            .messages.slice(Number(args.offset), Number(args.offset) + Number(args.limit))
+            .map((message) => {
+              const { output } = message as unknown as { output: string };
+              return this.parsesJson && output.startsWith('{')
+                ? { ...message, output: JSON.parse(output) }
+                : message;
+            }),
         };
       case 'artifact_put': {
         const body = Buffer.from(String(args.content_base64), 'base64');
@@ -73,6 +80,10 @@ export class FakeMeko implements ToolCaller {
       case 'artifact_get':
         return { content_base64: this.artifacts.get(String(args.content_hash)) };
       case 'memory_add': {
+        // Both Meko servers declare it as text, and Meko Cloud enforces that.
+        if (args.metadata !== undefined && typeof args.metadata !== 'string') {
+          return { error: 'metadata Input should be a valid string' };
+        }
         const id = `m${this.memories.length + 1}`;
         this.memories.push({ id, text: String(args.text), promoted: false });
         return { results: [{ id }] };
@@ -82,6 +93,11 @@ export class FakeMeko implements ToolCaller {
           if ((args.memory_ids as string[]).includes(memory.id)) memory.promoted = true;
         }
         return { inserted_ids: args.memory_ids };
+      case 'knowledgebase_search':
+        if (!args.datapack_id) return { error: 'datapack_id Missing required argument' };
+        return {
+          results: this.memories.filter((m) => m.promoted).map((m) => ({ chunk_text: m.text })),
+        };
       case 'context_search':
         return {
           results: {

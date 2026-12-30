@@ -48,6 +48,18 @@ describe('Meko memory', () => {
     expect(await memory.listContracts('other')).toEqual([]);
   });
 
+  it('reads its own records back when the server returns them parsed', async () => {
+    const meko = new FakeMeko();
+    meko.parsesJson = true;
+    const memory = new MekoMemory(meko);
+    expect(await memory.publishContract(contract())).toBe(true);
+    expect(await memory.publishContract(contract())).toBe(false);
+    expect(await memory.listContracts('lib')).toHaveLength(1);
+    expect(await memory.publishFacts('lib', ['a fact'], 'r1')).toBe(1);
+    expect(await memory.publishFacts('lib', ['a fact'], 'r2')).toBe(0);
+    expect(await memory.recall('a', 'fact')).toEqual(['a fact']);
+  });
+
   it('does not store a contract again when only run noise differs', async () => {
     const meko = new FakeMeko();
     const memory = new MekoMemory(meko);

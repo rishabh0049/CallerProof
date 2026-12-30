@@ -38,17 +38,22 @@ const MAX_PAGES = 200;
 const conversationSchema = z.object({ id: z.string().min(1) });
 const listSchema = z.object({
   has_more: z.boolean().optional(),
+  datapack_id: z.string().nullish(),
   conversations: z.array(z.object({ id: z.string(), title: z.string().nullish() })),
 });
+// Meko Cloud hands JSON text back already parsed; a local server returns the text.
+const messageText = z
+  .unknown()
+  .transform((value) => (typeof value === 'string' ? value : (JSON.stringify(value) ?? '')));
 const messagesSchema = z.object({
-  messages: z.array(z.object({ output: z.string() })).default([]),
+  messages: z.array(z.object({ output: messageText })).default([]),
 });
 const artifactPutSchema = z.object({ content_hash: z.string().regex(/^[0-9a-f]{64}$/) });
 const artifactSchema = z.object({ content_base64: z.string() });
 const memoryAddSchema = z.object({ results: z.array(z.object({ id: z.string() })).default([]) });
-const searchSchema = z.object({
-  results: z.object({ knowledge_base: z.array(z.object({ chunk_text: z.string() })).default([]) }),
-});
+const hits = z.array(z.object({ chunk_text: z.string() })).default([]);
+const knowledgeSchema = z.object({ results: hits });
+const searchSchema = z.object({ results: z.object({ knowledge_base: hits }) });
 
 const contractRef = z.object({
   type: z.literal('callerproof.contract'),
@@ -319,7 +324,12 @@ export class MekoMemory implements Memory {
         await this.call('memory_add', {
           conversation_id: conversation,
           text: fact,
-          metadata: { source: 'callerproof', library, run: runId, verified: 'execution' },
+          metadata: JSON.stringify({
+            source: 'callerproof',
+            library,
+            run: runId,
+            verified: 'execution',
+          }),
         }),
       );
       const ids = reply.results.map((result) => result.id);
@@ -341,14 +351,22 @@ export class MekoMemory implements Memory {
       `callerproof:recall:${library}`,
       `callerproof recall ${library}`,
     );
-    const reply = searchSchema.parse(
-      await this.call('context_search', {
-        conversation_id: conversation,
-        query: truncate(`${library} ${query}`, 500),
-        limit: 5,
-      }),
-    );
-    return reply.results.knowledge_base
+    const search = {
+      conversation_id: conversation,
+      query: truncate(`${library} ${query}`, 500),
+      limit: 5,
+    };
+    // Meko Cloud returns shared facts only from the knowledge base search, which
+    // has to be told which datapack to look in.
+    const datapack =
+      this.datapack ??
+      listSchema.parse(await this.call('conversation_list', { limit: 1 })).datapack_id;
+    const found = datapack
+      ? knowledgeSchema.parse(
+          await this.call('knowledgebase_search', { ...search, datapack_id: datapack }),
+        ).results
+      : searchSchema.parse(await this.call('context_search', search)).results.knowledge_base;
+    return found
       .map((hit) => truncate(clean(hit.chunk_text), 500))
       .filter((text) => text.includes(library));
   }
