@@ -18,10 +18,14 @@ Know these before relying on a green result.
   functions are left alone. Builders made of getters, such as `chalk.red.bold`, are not followed.
 - **Some results are compared only partly.** A custom thenable is compared by its shape, not by what it
   resolves to, and a getter is never run. Of a class instance, only the public data it already had in
-  the old version is compared: not private fields, names starting `_`, `$` or `~`, or new properties.
+  the old version is compared: not private fields, names starting `_`, `$` or `~`, new properties, or
+  other objects it holds. A field that became a getter is taken to be unchanged.
   Properties added to an error, at any depth, are ignored. Very large results are compared by digest, so a change is found but not shown.
 - **State a call leaves behind is not compared**, such as `ajv.errors` or `validate.errors` after a validation that
   returns `false` on both versions.
+- **Returned functions** are followed, with two gaps: one handed back by two different calls is
+  recorded against the first, and a bound function is not followed.
+- **Error details named like per-run data** (`timestamp`, `requestId`, `traceId`) are not compared.
 - **A consumer with no recorded call** is **Not exercised**, however many tests pass.
 - **Browser builds are recorded, not replayed.** When a test environment such as jsdom loads a different
   build from the one Node does, a call is compared only if Node's build answers it the same way.

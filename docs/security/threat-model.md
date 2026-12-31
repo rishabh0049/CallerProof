@@ -52,9 +52,16 @@ Code in a workspace can plant symlinks, named pipes or huge files and wait for t
 | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | A forged contract reports a break that is not there | Recorded outcomes are compared with live ones, never reported                                            |
 | A record loads other modules or evaluates text      | Entries are limited to the library; prototype paths and evaluators are refused; decoding never evaluates |
+| A shared record forges results for local calls      | It never replaces a local record, and is replayed in a separate process                                  |
 | Consumer tests forge recorded calls                 | Records are schema checked and limited to the library under test                                         |
 | A model invents or hides a finding                  | Models cannot create, remove or grade findings                                                           |
 | "Could not check" reads as success                  | Inconclusive and unexercised are separate verdicts; inconclusive fails the run                           |
+
+A record's arguments are data, but a library that compiles strings into code (a template engine, an
+expression evaluator) will run what a record passes to it, inside the sandbox. Such a record can forge
+the results of its own replay, so it can report a change that is not there for the consumer it names.
+It cannot reach a local record, which is replayed separately. Give write access to shared memory only
+to people you would let change the repository, and never combine shared records with `--unsafe-host`.
 
 ### Output
 

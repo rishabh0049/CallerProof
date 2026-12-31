@@ -3,6 +3,8 @@
 Thank you for helping. For anything larger than a fix, open an issue first so we can agree on the
 approach. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
+New to the code? Read [Architecture](docs/architecture.md), then [Extending](docs/extending.md).
+
 ## Set up
 
 You need Node.js 22.12 or newer and Docker or bubblewrap.

@@ -243,6 +243,7 @@ The full list is in [Limitations](docs/limitations.md).
 - [MCP server](docs/mcp.md)
 - [Dashboard](docs/dashboard.md)
 - [Architecture](docs/architecture.md) and [decision records](docs/adr)
+- [Extending CallerProof](docs/extending.md)
 - [Threat model](docs/security/threat-model.md)
 - [Limitations](docs/limitations.md)
 
