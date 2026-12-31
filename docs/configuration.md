@@ -69,8 +69,8 @@ With `report: "auto"`, CallerProof recognises `node --test`, Jest, Vitest and Mo
 test. For anything else it uses the exit status, unless you say what the command prints.
 
 Files that are never copied into a sandbox: `node_modules`, `.git`, `.callerproof`, `.env` and `.env.*`
-(except `.env.example`), `env.json`, `.npmrc`, `.yarnrc.yml`, `.netrc`, and symlinks that leave the
-project.
+(except `.env.example`), `.envrc`, `env.json`, `.npmrc` (and `.npmrc.*`), `.yarnrc`, `.yarnrc.yml`, `.netrc`, `_netrc`,
+`.pypirc`, `.git-credentials`, `.aws`, `.ssh`, and symlinks that leave the project. Case is ignored.
 
 ## `runs`
 
@@ -131,6 +131,9 @@ Keys come from the environment, never from the file:
 | `gemini`            | `CALLERPROOF_LLM_API_KEY` or `GEMINI_API_KEY`                                        |
 | `anthropic`         | `CALLERPROOF_LLM_API_KEY` or `ANTHROPIC_API_KEY`, or a profile from `ant auth login` |
 | `openai-compatible` | `CALLERPROOF_LLM_API_KEY` or `OPENAI_API_KEY`; none needed for a local server        |
+
+A remote `baseUrl` receives a key only when `CALLERPROOF_LLM_BASE_URL` in your environment names the same
+address, because the file it comes from can be edited by any branch.
 
 A provider's own variable is only sent to that provider. With `baseUrl` set, only
 `CALLERPROOF_LLM_API_KEY` is used (Anthropic requires it), and a key is never sent over plain HTTP to

@@ -177,10 +177,11 @@ async function run(record, context) {
   if (record.kind === 'method') {
     const instance = context.ref(record.ref);
     const name = record.path[record.path.length - 1];
-    const method = lookup(instance, name);
+    // "()" calls the function that an earlier call returned.
+    const method = name === '()' ? instance : lookup(instance, name);
     if (isMissing(method) || typeof method !== 'function') return { outcome: { type: 'missing' } };
     if (EVALUATORS.has(method)) throw new Unavailable('forbidden_path');
-    return call(method, instance, record, context);
+    return call(method, name === '()' ? undefined : instance, record, context);
   }
 
   // What `import x from` gives the consumer; a named import comes from the namespace.
@@ -237,11 +238,12 @@ async function call(fn, self, record, context) {
         value = error;
       }
     }
-    if (type !== 'reject' && value !== null && typeof value === 'object')
+    if (type !== 'reject' && value !== null && ['object', 'function'].includes(typeof value))
       context.live.set(record.id, value);
     let encoded;
     if (type === 'reject') encoded = codec.encodeError(value);
-    else if (record.kind === 'method' && value === self) encoded = { $: 'self' };
+    else if (record.kind === 'method' && self !== undefined && value === self)
+      encoded = { $: 'self' };
     else encoded = codec.encode(value, { mode: 'result' });
     outcome = { type, value: encoded };
   } catch (error) {

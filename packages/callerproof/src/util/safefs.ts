@@ -35,14 +35,23 @@ const EXCLUDED = new Set([
   '.npmrc',
   '.yarnrc.yml',
   '.netrc',
+  '_netrc',
+  '.yarnrc',
+  '.pypirc',
+  '.git-credentials',
+  '.envrc',
+  '.aws',
+  '.ssh',
   'env.json',
 ]);
 
 /** Temporary roots made by this process; nothing else may be deleted recursively. */
 const created = new Set<string>();
 
-export function isExcluded(name: string): boolean {
-  if (EXCLUDED.has(name)) return true;
+export function isExcluded(file: string): boolean {
+  // Some file systems ignore case, so ".ENV" is the same file as ".env".
+  const name = file.toLowerCase();
+  if (EXCLUDED.has(name) || name.startsWith('.npmrc.')) return true;
   return name === '.env' || (name.startsWith('.env.') && name !== '.env.example');
 }
 

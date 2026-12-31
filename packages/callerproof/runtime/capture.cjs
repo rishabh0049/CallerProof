@@ -16,6 +16,8 @@ const codec = require('./codec.cjs');
 const STATE = Symbol.for('callerproof.recorder');
 const MAX_CALLS_PER_EXPORT = 100;
 const MAX_CALLS = 2000;
+// Room kept, past the first calls, for ones that differ in shape from all before.
+const MAX_NEW_SHAPES_PER_EXPORT = 200;
 const MAX_MEMBER_DEPTH = 3;
 const FUNCTION_INTERNALS = new Set([
   'prototype',
@@ -50,11 +52,13 @@ function createState() {
     seq: 0,
     total: 0,
     seen: new Set(),
+    shapes: new Set(),
     makers: new Set(), // calls that hand back an object whose use must be followed
     perExport: new Map(),
     skipped: new Map(),
     refs: new WeakMap(), // library-created object -> id of the record that made it
     origins: new WeakMap(), // library-created object -> export path that made it
+    returned: new WeakMap(), // returned function -> the recording one handed out
     unwrapped: new WeakMap(), // wrapper -> original
     wrapped: new WeakMap(), // original -> wrapper per export path
     patched: new WeakSet(),
@@ -131,11 +135,23 @@ const snapshotOf = (args) =>
 /**
  * Encode a call before it runs. Returns undefined when it must not be recorded.
  */
+/** What kind of call this is: option names and value types, without the values. */
+function shapeOf(value, depth) {
+  if (value === null || typeof value !== 'object') return typeof value;
+  if (depth >= 3) return 'deep';
+  if (Array.isArray(value))
+    return [...new Set(value.map((v) => JSON.stringify(shapeOf(v, depth + 1))))];
+  return Object.keys(value).map((k) => [k, shapeOf(value[k], depth + 1)]);
+}
+
 function prepare(config, call) {
   const s = state();
   const exportName = call.path.join('.') || '(default)';
   try {
-    if (s.total >= MAX_CALLS) return undefined;
+    if (s.total >= MAX_CALLS) {
+      skip(config, exportName, 'capped');
+      return undefined;
+    }
     if (call.self === 'custom') {
       skip(config, exportName, 'custom_this');
       return undefined;
@@ -145,22 +161,28 @@ function prepare(config, call) {
     const snapshot = snapshotOf(call.args);
     // Only stateless calls are de-duplicated. Constructors and methods are all
     // kept, in order, so that an instance can be rebuilt exactly on replay.
+    const key =
+      call.kind === 'call'
+        ? codec.canonical([config.entry, call.path, call.self, args])
+        : undefined;
+    // A repeat adds nothing, unless it returns a new object to follow. Checked
+    // before the stack is read, which is the costly part.
+    if (key !== undefined && s.seen.has(key) && !s.makers.has(key)) return undefined;
+    const used = s.perExport.get(exportName) || 0;
+    const shape = codec.canonical([call.path, shapeOf(args, 0)]);
+    if (
+      used >= MAX_CALLS_PER_EXPORT &&
+      (s.shapes.has(shape) || used >= MAX_CALLS_PER_EXPORT + MAX_NEW_SHAPES_PER_EXPORT)
+    ) {
+      skip(config, exportName, 'capped');
+      return undefined;
+    }
     const caller = callerLocation(config);
     if (caller.internal) return undefined;
     const via =
       config.format === 'cjs' && caller.file && isModuleFile(caller.file) ? 'import' : undefined;
-    const key =
-      call.kind === 'call'
-        ? codec.canonical([config.entry, call.path, call.self, args, via ?? ''])
-        : undefined;
-    // A repeat adds nothing, unless it returns a new object to follow.
-    if (key !== undefined && s.seen.has(key) && !s.makers.has(key)) return undefined;
-    const used = s.perExport.get(exportName) || 0;
-    if (used >= MAX_CALLS_PER_EXPORT) {
-      skip(config, exportName, 'capped');
-      return undefined;
-    }
     if (key !== undefined) s.seen.add(key);
+    s.shapes.add(shape);
     s.perExport.set(exportName, used + 1);
     s.total++;
     return {
@@ -226,6 +248,43 @@ function isPlatformPrototype(proto) {
   return coreClasses.has(ctor);
 }
 
+function isClassLike(fn) {
+  if (/^class[\s{]/.test(Function.prototype.toString.call(fn))) return true;
+  const proto = fn.prototype;
+  return Boolean(proto) && Object.getOwnPropertyNames(proto).some((name) => name !== 'constructor');
+}
+
+/**
+ * A call that hands back a function (a template, a matcher, a compiled validator)
+ * is only tested by calling it, so the caller gets one that records.
+ */
+function follow(config, fn, pre) {
+  const s = state();
+  try {
+    if (pre.path.length >= 4 || s.unwrapped.has(fn) || isClassLike(fn)) return fn;
+    if (/\{\s*\[native code\]\s*\}$/.test(Function.prototype.toString.call(fn))) return fn;
+    if (pre.key !== undefined) s.makers.add(pre.key);
+    const known = s.returned.get(fn);
+    if (known) return known;
+    const path = [...pre.path, '()'];
+    const proxy = new Proxy(fn, {
+      apply(target, thisArg, args) {
+        const self = unwrap(thisArg);
+        const realArgs = args.map(unwrap);
+        if (s.depth > 0) return Reflect.apply(target, self, realArgs);
+        const call = { kind: 'method', path, args: realArgs, self: 'instance', ref: pre.id };
+        return observe(config, call, () => Reflect.apply(target, self, realArgs));
+      },
+    });
+    s.returned.set(fn, proxy);
+    s.unwrapped.set(proxy, fn);
+    s.refs.set(proxy, pre.id);
+    return proxy;
+  } catch {
+    return fn;
+  }
+}
+
 /** A client made as `{ get() {}, set() {} }` has its methods on the object itself. */
 function patchOwnMethods(config, object, path) {
   const s = state();
@@ -233,6 +292,8 @@ function patchOwnMethods(config, object, path) {
   for (const name of Object.getOwnPropertyNames(object)) {
     const descriptor = Object.getOwnPropertyDescriptor(object, name);
     if (!descriptor || typeof descriptor.value !== 'function' || !descriptor.writable) continue;
+    // `x.constructor = Big` carries statics that a wrapper would lose.
+    if (name === 'constructor' || isClassLike(descriptor.value)) continue;
     if (/\[native code\]\s*\}$/.test(Function.prototype.toString.call(descriptor.value))) continue;
     Object.defineProperty(object, name, {
       ...descriptor,
@@ -248,7 +309,8 @@ function patchOwnMethods(config, object, path) {
  * A factory may return instances of a class that is never exported.
  */
 function track(config, value, pre) {
-  if (!pre || value === null || typeof value !== 'object') return;
+  if (pre && typeof value === 'function') return follow(config, value, pre);
+  if (!pre || value === null || typeof value !== 'object') return value;
   const s = state();
   try {
     const proto = Object.getPrototypeOf(value);
@@ -260,13 +322,14 @@ function track(config, value, pre) {
       if (!s.patched.has(proto)) patchPrototypes(config, proto, path);
       if (!s.patched.has(value)) patchOwnMethods(config, value, path);
     }
-    if (!s.patched.has(plain ? value : proto)) return;
+    if (!s.patched.has(plain ? value : proto)) return value;
     if (!s.refs.has(value)) {
       s.refs.set(value, pre.id);
       s.origins.set(value, path);
     }
     if (pre.key !== undefined) s.makers.add(pre.key);
   } catch {}
+  return value;
 }
 
 /** Run one call with recording around it. */
@@ -286,9 +349,9 @@ function observe(config, call, invoke) {
   if (pre && result !== null && typeof result === 'object' && isNativePromise(result)) {
     const derived = result.then(
       (value) => {
-        track(config, value, pre);
+        const handed = track(config, value, pre);
         finish(config, pre, 'resolve', value, call.args);
-        return value;
+        return handed;
       },
       (error) => {
         finish(config, pre, 'reject', error, call.args);
@@ -302,9 +365,9 @@ function observe(config, call, invoke) {
     } catch {}
     return derived;
   }
-  track(config, result, pre);
+  const handed = track(config, result, pre);
   finish(config, pre, 'return', result, call.args, call.receiver);
-  return result;
+  return handed;
 }
 
 function isNativePromise(value) {

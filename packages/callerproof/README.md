@@ -6,7 +6,7 @@ CallerProof records the calls your consumers make while their tests run, replays
 and shows each one that now behaves differently, with a script that proves it where one can be written.
 
 ```sh
-npm install -g callerproof
+npm install -g ./packages/callerproof   # from a clone; not on npm yet
 callerproof init your-org/web-app   # in your library, naming who uses it
 callerproof check
 ```

@@ -111,13 +111,14 @@ export class FileLedger implements Ledger {
     await writeAtomic(file, contract);
   }
 
-  async listContracts(library?: string): Promise<Contract[]> {
+  async listContracts(library?: string, unreadable: string[] = []): Promise<Contract[]> {
     const root = path.join(this.dir, 'contracts');
     const folders = library ? [slug(library)] : await entries(root);
     const contracts: Contract[] = [];
     for (const folder of folders.sort()) {
       for (const name of (await jsonFiles(path.join(root, folder))).sort()) {
         const contract = await readContract(path.join(root, folder, name));
+        if (!contract) unreadable.push(name.replace(/\.json$/, ''));
         if (contract && (!library || contract.library === library)) contracts.push(contract);
       }
     }

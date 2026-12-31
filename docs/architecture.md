@@ -93,7 +93,8 @@ its code.
   original in the sandbox.
 
 Functions and classes are wrapped in a `Proxy`; methods of exported classes are patched on the
-prototype. Calls the library makes to itself are not recorded. The consumer's tests are run once more
+prototype, and a function that a call returns is wrapped so that calling it is recorded too. Calls the library makes
+to itself are not recorded. The consumer's tests are run once more
 with the recorder in place, and if they behave differently the recording is discarded.
 
 ### Value encoding
@@ -133,15 +134,16 @@ compared on the candidate makes its consumer inconclusive, never compatible.
 
 Tests run twice on the baseline. A test counts as **newly failing** only if it passed every baseline
 run and fails on the candidate, confirmed by a second candidate run. Flaky and already-failing tests
-are recorded separately.
+are recorded separately. A test that passed before and does not run on the candidate, for example because the new code
+exits the process, makes the consumer inconclusive.
 
 ### Verdicts
 
 ```text
 newly failing test                          → broken
 differing call                              → changed
-could not be checked                        → inconclusive
-tests never loaded the library              → unexercised
+could not be checked, or none replayed      → inconclusive
+no call into the library was seen           → unexercised
 otherwise                                   → compatible
 ```
 
@@ -156,7 +158,7 @@ again.
 ### Concurrency and limits
 
 Consumers are checked in parallel (default 2), each in its own directory. Recording keeps at most 100
-distinct calls per export and 2,000 per consumer; skipped calls are counted and reported. A shared npm
+distinct calls per export (plus 200 that differ in shape) and 2,000 per consumer; reaching a limit is reported. A shared npm
 cache makes later installs fast.
 
 ## Design decisions

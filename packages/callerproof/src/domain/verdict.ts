@@ -67,14 +67,31 @@ export function judge(input: {
       reasons: ['its tests never use the library, so nothing was verified', ...reasons],
     };
   }
+  // Passing tests alone are what this tool exists not to trust.
   if (capture.status === 'disabled') {
-    reasons.push(`behaviour was not compared: ${capture.reason ?? 'recording unavailable'}`);
-    return { verdict: tests?.ran ? 'compatible' : 'inconclusive', reasons };
+    const why = `behaviour was not compared: ${capture.reason ?? 'recording unavailable'}`;
+    return { verdict: 'inconclusive', reasons: [why, ...reasons] };
   }
-  if (capture.replayed === 0 && !tests?.ran) {
-    return { verdict: 'inconclusive', reasons: ['no recorded call could be replayed', ...reasons] };
+  const skipped = Object.keys(capture.skipped)
+    .filter((reason) => reason !== 'capped')
+    .map((reason) => reason.replaceAll('_', ' '));
+  const left = skipped.length ? `some calls could not be recorded (${skipped.join(', ')})` : '';
+  if (capture.replayed === 0 && (capture.recorded > 0 || skipped.length || !tests?.ran)) {
+    const why = `no recorded call could be replayed${left ? `: ${left}` : ''}`;
+    return { verdict: 'inconclusive', reasons: [why, ...reasons] };
   }
-  if (capture.replayed === 0) reasons.push('only the test results were compared');
+  // "Compatible" has to mean that something the consumer calls was compared.
+  if (capture.replayed === 0) {
+    return {
+      verdict: 'unexercised',
+      reasons: ['no call into the library was seen, only its tests were compared', ...reasons],
+    };
+  } else if (left) reasons.push(left);
+  if (capture.skipped.capped) reasons.push('calls past the recording limit were not compared');
+  if (capture.unreproducible) {
+    const what = count(capture.unreproducible, 'call');
+    reasons.push(`${what} did not reproduce and were not compared`);
+  }
   return { verdict: 'compatible', reasons };
 }
 

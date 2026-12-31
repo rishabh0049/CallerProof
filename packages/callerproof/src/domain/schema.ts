@@ -106,6 +106,10 @@ export function entryBelongsTo(entry: string, library: string): boolean {
 export function parseContract(input: unknown): Contract {
   const contract = contractSchema.parse(input);
   if (isBuiltin(contract.library)) throw new Error(`"${contract.library}" is a Node.js built-in`);
+  // Results are filed by id, so a repeated one could overwrite another call's result.
+  if (new Set(contract.calls.map((call) => call.id)).size !== contract.calls.length) {
+    throw new Error('two calls have the same id');
+  }
   for (const call of contract.calls) {
     if (!entryBelongsTo(call.entry, contract.library)) {
       throw new Error(`call "${call.id}" targets "${call.entry}", outside "${contract.library}"`);

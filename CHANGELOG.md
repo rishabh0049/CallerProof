@@ -19,3 +19,5 @@ First release.
 - Shared memory through Meko.
 - Optional explanations from Gemini, Claude or an OpenAI-compatible endpoint.
 - MCP server, GitHub Action and read-only dashboard.
+
+Known gaps are listed in [Limitations](docs/limitations.md).

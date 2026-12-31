@@ -224,7 +224,7 @@ described in [SECURITY.md](SECURITY.md).
 ## Limitations
 
 - It sees the calls consumers' tests make. A consumer with thin tests is only thinly checked, and one
-  whose tests never load the library is reported as **Not exercised**, never as compatible.
+  with no recorded call is reported as **Not exercised**, never as compatible.
 - npm libraries in JavaScript or TypeScript only.
 - Calls that cannot be rebuilt exactly (live sockets, streams, most class instances passed in) are
   skipped and counted.

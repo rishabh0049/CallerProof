@@ -1,6 +1,6 @@
 /** Write what a library needs to be checked: who uses it, and when to ask. */
 
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { CONFIG_FILE, isSafeGitUrl, parseConfig } from '../config/config.js';
 import { CallerProofError } from '../util/errors.js';
@@ -182,6 +182,8 @@ async function gitRoot(dir: string): Promise<string | undefined> {
 
 async function ignoreLedger(dir: string): Promise<void> {
   const file = path.join(dir, '.gitignore');
+  // A link would have us write wherever it points.
+  if ((await lstat(file).catch(() => undefined))?.isSymbolicLink()) return;
   const current = await readFile(file, 'utf8').catch(() => '');
   if (current.split('\n').some((line) => line.trim().replace(/\/$/, '') === '.callerproof')) return;
   const separator = current && !current.endsWith('\n') ? '\n' : '';

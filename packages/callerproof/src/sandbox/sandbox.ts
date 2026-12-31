@@ -45,6 +45,11 @@ export interface SandboxLimits {
 export const BASE_ENV: Readonly<Record<string, string>> = {
   HOME: '/tmp',
   CI: '1',
+  // Consumers whose tests commit to a scratch repository need an identity.
+  GIT_AUTHOR_NAME: 'callerproof',
+  GIT_AUTHOR_EMAIL: 'callerproof@localhost',
+  GIT_COMMITTER_NAME: 'callerproof',
+  GIT_COMMITTER_EMAIL: 'callerproof@localhost',
   NO_COLOR: '1',
   FORCE_COLOR: '0',
   TERM: 'dumb',

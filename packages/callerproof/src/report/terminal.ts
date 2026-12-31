@@ -50,9 +50,15 @@ export function renderTerminal(run: Run, options: { color: boolean }): string {
             ? `${plural(total, 'test')} unchanged`
             : 'tests unchanged',
       );
+      const already = consumer.tests.alreadyFailing.length;
+      if (already) facts.push(`${already} already failing`);
     }
     if (consumer.capture.status === 'ok')
       facts.push(`${plural(consumer.capture.replayed, 'call')} replayed`);
+    if (consumer.capture.unreproducible) {
+      facts.push(`${consumer.capture.unreproducible} did not reproduce`);
+    }
+    if (consumer.capture.skipped.capped) facts.push('recording limit reached');
     const label = VERDICT_LABELS[consumer.verdict].padEnd(13);
     out.push(
       `  ${paint(VERDICT_STYLE[consumer.verdict], label)}  ${oneLine(consumer.name, width).padEnd(width)}  ${paint('gray', facts.join(', '))}`,
@@ -63,7 +69,11 @@ export function renderTerminal(run: Run, options: { color: boolean }): string {
       (consumer.capture.status === 'disabled' || consumer.capture.replayed === 0);
     if (testsOnly || consumer.verdict === 'inconclusive' || consumer.verdict === 'unexercised') {
       for (const reason of consumer.reasons) {
-        for (const line of clean(reason).split('\n').slice(0, 8)) {
+        // Install warnings would crowd out the error itself.
+        const lines = clean(reason)
+          .split('\n')
+          .filter((line) => !/^\s*npm warn/i.test(line));
+        for (const line of lines.slice(0, 8)) {
           out.push(paint('gray', `                   ${line}`));
         }
       }
@@ -76,7 +86,11 @@ export function renderTerminal(run: Run, options: { color: boolean }): string {
       const lines = clean(consumer.tests.output)
         .split('\n')
         .filter((line) => line.trim());
-      for (const line of lines.slice(-OUTPUT_LINES)) {
+      // The first failure says why; the last lines are often only totals.
+      const first = lines.findIndex((line) => /^\s*not ok\b|\b\w*Error\b/.test(line));
+      const shown =
+        first < 0 ? lines.slice(-OUTPUT_LINES) : lines.slice(first, first + OUTPUT_LINES);
+      for (const line of shown) {
         out.push(paint('gray', `                   | ${oneLine(line, 140)}`));
       }
     }

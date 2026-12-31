@@ -6,13 +6,23 @@ const SEPARATOR = ' › ';
 const MAX_TESTS = 20_000;
 /** Test output is third-party text, and the patterns below slow down badly on huge lines. */
 const MAX_LINE = 2000;
+/** Bounds on names, so that crafted output cannot use up the host's memory. */
+const MAX_NAME = 500;
+const MAX_DEPTH = 20;
 
 /** A name that occurs twice gets a counter, so results pair up across runs. */
-function add(results: Map<string, TestStatus>, name: string, status: TestStatus): void {
-  if (results.size >= MAX_TESTS) return;
-  let key = name;
-  for (let i = 2; results.has(key); i++) key = `${name} (${i})`;
-  results.set(key, status);
+function adder(results: Map<string, TestStatus>) {
+  // Where the count for a name had got to: counting up from 2 each time is quadratic.
+  const next = new Map<string, number>();
+  return (full: string, status: TestStatus): void => {
+    if (results.size >= MAX_TESTS) return;
+    const name = full.length > MAX_NAME ? full.slice(0, MAX_NAME) : full;
+    let key = name;
+    let i = next.get(name) ?? 2;
+    while (results.has(key)) key = `${name} (${i++})`;
+    next.set(name, i);
+    results.set(key, status);
+  };
 }
 
 /** TAP 13/14 as printed by node:test, mocha and tap. */
@@ -36,7 +46,9 @@ export function parseTap(output: string): Map<string, TestStatus> {
       while (stack.length && (stack.at(-1) as { indent: number }).indent >= indent) stack.pop();
       const parent = stack.at(-1);
       if (parent) parent.hasChildren = true;
-      stack.push({ indent, name: subtest[2] as string, hasChildren: false });
+      if (stack.length < MAX_DEPTH) {
+        stack.push({ indent, name: (subtest[2] as string).slice(0, MAX_NAME), hasChildren: false });
+      }
       continue;
     }
     const result = line.match(
@@ -46,15 +58,17 @@ export function parseTap(output: string): Map<string, TestStatus> {
     const indent = (result[1] as string).length;
     const own = stack.find((frame) => frame.indent === indent);
     const parents = stack.filter((frame) => frame.indent < indent).map((frame) => frame.name);
+    if (found.length >= MAX_TESTS * 2) break;
     found.push({
-      name: [...parents, result[3] || '(unnamed)'].join(SEPARATOR),
+      name: [...parents, result[3] || '(unnamed)'].join(SEPARATOR).slice(0, MAX_NAME),
       status: result[4] ? 'skip' : result[2] ? 'fail' : 'pass',
       parent: Boolean(own?.hasChildren),
     });
   }
   const results = new Map<string, TestStatus>();
+  const add = adder(results);
   // A suite fails because a test in it failed; counting both would double up.
-  for (const test of found) if (!test.parent) add(results, test.name, test.status);
+  for (const test of found) if (!test.parent) add(test.name, test.status);
   return results;
 }
 
@@ -76,15 +90,16 @@ export function parseJestJson(text: string, root: string): Map<string, TestStatu
   }
   if (!Array.isArray(report?.testResults)) return undefined;
   const results = new Map<string, TestStatus>();
+  const add = adder(results);
   for (const file of report.testResults) {
     const name = String(file.name ?? '').replace(`${root}/`, '');
     const assertions = file.assertionResults ?? [];
     for (const test of assertions) {
       const status = test.status === 'passed' ? 'pass' : test.status === 'failed' ? 'fail' : 'skip';
-      add(results, [name, test.fullName ?? test.title ?? '(unnamed)'].join(SEPARATOR), status);
+      add([name, test.fullName ?? test.title ?? '(unnamed)'].join(SEPARATOR), status);
     }
     if (assertions.length === 0 && file.status === 'failed') {
-      add(results, `${name}${SEPARATOR}(file failed to run)`, 'fail');
+      add(`${name}${SEPARATOR}(file failed to run)`, 'fail');
     }
   }
   return results;

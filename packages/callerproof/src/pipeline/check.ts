@@ -271,7 +271,11 @@ async function checkConsumer(
     const untestable = missingTests(consumer.test, scripts);
     if (untestable) return inconclusive(untestable);
     const copies = await findPackageCopies(source, name);
-    if (copies.length === 0) return inconclusive(`it does not install ${name}`);
+    if (copies.length === 0) {
+      return inconclusive(
+        `it does not install ${name} (a dependency on a directory outside it is not supported: use a version or a tarball)`,
+      );
+    }
 
     // Two trees that differ only in the library's files.
     const installed = await readPackageJson(path.join(source, copies[0] as string));
@@ -357,7 +361,7 @@ async function checkConsumer(
     const failure =
       compared.failure === 'its tests already fail with the current version' &&
       had !== baseline.version
-        ? `its tests fail with ${name}@${baseline.version} already (it has ${had} installed)`
+        ? `its tests fail before your change, with ${name}@${baseline.version} (it has ${had} installed). That may be the version, or something the sandbox leaves out, such as .env files and the network`
         : compared.failure;
 
     step('recording how it uses the library');

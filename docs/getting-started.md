@@ -79,11 +79,11 @@ A `path` source works wherever that directory exists; for CI, use `git` sources.
 | Broken        | A test passes on the current release and fails with your change   |
 | Changed       | A recorded call behaves differently, even though tests still pass |
 | Inconclusive  | The consumer could not be checked; the reason is shown            |
-| Not exercised | Its tests never load your library, so nothing was verified        |
+| Not exercised | No call from it into your library was seen                        |
 | Compatible    | Tests pass as before and every replayed call behaves the same     |
 
-A consumer can be **Compatible** with only its tests compared, when no call could be recorded; its
-reason says so.
+Passing tests alone are never **Compatible**: at least one call has to be compared. When calls were seen and none
+could be replayed, the consumer is **Inconclusive**.
 
 Tests that already fail on the current release, or that fail only sometimes, do not count against your
 change. The JSON result lists them.

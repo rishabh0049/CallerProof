@@ -159,7 +159,20 @@ function encode(value, options = {}) {
     if (!lossy) throw new Unsupported('class_instance');
     const name =
       v.constructor && typeof v.constructor.name === 'string' ? v.constructor.name : 'object';
-    return { $: 'instance', class: name, e: entries(v, depth) };
+    // Which properties are getters, so that one that was a field is not thought gone.
+    const getters = [];
+    for (
+      let p = Object.getPrototypeOf(v);
+      p && p !== Object.prototype;
+      p = Object.getPrototypeOf(p)
+    ) {
+      for (const [key, d] of Object.entries(Object.getOwnPropertyDescriptors(p))) {
+        if (d.get) getters.push(key);
+      }
+    }
+    const out = { $: 'instance', class: name, e: entries(v, depth) };
+    if (getters.length) out.p = getters;
+    return out;
   }
 
   function bytes(type, buffer) {
@@ -220,6 +233,16 @@ function encodeError(error) {
   // What HTTP clients and servers branch on.
   const status = error.statusCode ?? error.status;
   if (typeof status === 'number') out.status = status;
+  // Libraries report what went wrong in properties of their own, such as "details".
+  const own = Object.keys(error).filter(
+    (key) => !['name', 'message', 'code', 'status', 'statusCode', 'stack', 'cause'].includes(key),
+  );
+  const extra = [];
+  for (const key of own.sort().slice(0, 20)) {
+    const d = Object.getOwnPropertyDescriptor(error, key);
+    if (d && 'value' in d) extra.push([key, encode(d.value, { mode: 'result' })]);
+  }
+  if (extra.length) out.e = extra;
   return out;
 }
 

@@ -32,6 +32,8 @@ const MAX_ARTIFACT_BYTES = 5 * 1024 * 1024;
 const COMPRESS_ABOVE = 900 * 1024;
 const MAX_CONTRACT_BYTES = 16 * 1024 * 1024;
 const PAGE = 100;
+/** How far back to look for a readable record. */
+const MAX_FALLBACKS = 5;
 /** Stops a runaway server; reaching it is reported, never silent. */
 const MAX_PAGES = 200;
 
@@ -63,8 +65,11 @@ const contractRef = z.object({
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
   /** Digest of what the contract says, to avoid storing the same one again. */
   content: z.string().regex(/^[0-9a-f]{64}$/),
-  recordedAt: z.string(),
+  recordedAt: z.iso.datetime({ offset: true }),
 });
+
+/** A clock this far ahead is not believed. */
+const CLOCK_SKEW_MS = 10 * 60_000;
 
 type ContractRef = z.infer<typeof contractRef>;
 
@@ -180,28 +185,33 @@ export class MekoMemory implements Memory {
     return found;
   }
 
-  /** The newest reference to each consumer's contract, and where it lives. */
+  /** Every reference to each consumer's contract and where it lives, newest first. */
   private async contractRefs(
     library: string,
-  ): Promise<Map<string, { ref: ContractRef; conversation: string }>> {
-    const newest = new Map<string, { ref: ContractRef; conversation: string }>();
+  ): Promise<Map<string, Array<{ ref: ContractRef; conversation: string }>>> {
+    const found = new Map<string, Array<{ ref: ContractRef; conversation: string }>>();
+    const latest = Date.now() + CLOCK_SKEW_MS;
     for (const { id, outputs } of await this.messagesTitled(titles.contracts(library))) {
       for (const output of outputs) {
         const ref = contractRef.safeParse(parseJson(output));
         if (!ref.success || ref.data.library !== library) continue;
-        const current = newest.get(ref.data.consumer);
-        if (!current || current.ref.recordedAt <= ref.data.recordedAt) {
-          newest.set(ref.data.consumer, { ref: ref.data, conversation: id });
-        }
+        // One dated in the future would otherwise stay the newest for good.
+        if (Date.parse(ref.data.recordedAt) > latest) continue;
+        const list = found.get(ref.data.consumer) ?? [];
+        list.push({ ref: ref.data, conversation: id });
+        found.set(ref.data.consumer, list);
       }
     }
-    return newest;
+    for (const list of found.values()) {
+      list.sort((a, b) => Date.parse(b.ref.recordedAt) - Date.parse(a.ref.recordedAt));
+    }
+    return found;
   }
 
   /** False when what is there already says the same. */
   async publishContract(contract: Contract): Promise<boolean> {
     const content = contentKey(contract);
-    const latest = (await this.contractRefs(contract.library)).get(contract.consumer);
+    const latest = (await this.contractRefs(contract.library)).get(contract.consumer)?.[0];
     if (latest?.ref.content === content) return false;
     const json = Buffer.from(JSON.stringify(contract));
     const compressed = json.length > COMPRESS_ABOVE;
@@ -239,33 +249,45 @@ export class MekoMemory implements Memory {
     return true;
   }
 
-  async listContracts(library: string): Promise<Contract[]> {
+  async listContracts(library: string, unreadable: string[] = []): Promise<Contract[]> {
     const contracts: Contract[] = [];
-    for (const { ref, conversation } of (await this.contractRefs(library)).values()) {
-      try {
-        const reply = artifactSchema.parse(
-          await this.call('artifact_get', {
-            conversation_id: conversation,
-            content_hash: ref.sha256,
-          }),
-        );
-        const body = Buffer.from(reply.content_base64, 'base64');
-        if (sha256(body) !== ref.sha256) {
-          throw new CallerProofError('its content does not match its hash');
+    for (const [consumer, references] of await this.contractRefs(library)) {
+      // A record that cannot be read must not hide the older one behind it.
+      let read: Contract | undefined;
+      for (const reference of references.slice(0, MAX_FALLBACKS)) {
+        try {
+          read = await this.readContractAt(library, reference);
+          break;
+        } catch (error) {
+          log.warn('listContracts', 'Ignoring a contract', {
+            consumer,
+            error: errorMessage(error),
+          });
         }
-        const contract = parseContract(JSON.parse(decode(body).toString('utf8')));
-        if (contract.library !== library || contract.consumer !== ref.consumer) {
-          throw new CallerProofError('it is filed under another name');
-        }
-        contracts.push(contract);
-      } catch (error) {
-        log.warn('listContracts', 'Ignoring a contract', {
-          consumer: ref.consumer,
-          error: errorMessage(error),
-        });
       }
+      // Leaving a consumer out quietly would read as that consumer being safe.
+      if (read) contracts.push(read);
+      else unreadable.push(consumer);
     }
     return contracts.sort((a, b) => a.consumer.localeCompare(b.consumer));
+  }
+
+  private async readContractAt(
+    library: string,
+    { ref, conversation }: { ref: ContractRef; conversation: string },
+  ): Promise<Contract> {
+    const reply = artifactSchema.parse(
+      await this.call('artifact_get', { conversation_id: conversation, content_hash: ref.sha256 }),
+    );
+    const body = Buffer.from(reply.content_base64, 'base64');
+    if (sha256(body) !== ref.sha256) {
+      throw new CallerProofError('its content does not match its hash');
+    }
+    const contract = parseContract(JSON.parse(decode(body).toString('utf8')));
+    if (contract.library !== library || contract.consumer !== ref.consumer) {
+      throw new CallerProofError('it is filed under another name');
+    }
+    return contract;
   }
 
   async findExplanations(library: string): Promise<Map<string, Explanation>> {

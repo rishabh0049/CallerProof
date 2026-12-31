@@ -346,3 +346,45 @@ describe('diffSurface', () => {
     ]);
   });
 });
+
+describe('nothing compared is not a pass', () => {
+  const summary = (over: object) => ({
+    status: 'ok' as const,
+    recorded: 0,
+    replayed: 0,
+    unreproducible: 0,
+    unchecked: 0,
+    skipped: {},
+    exports: {},
+    ...over,
+  });
+  const tests = {
+    ran: true,
+    format: 'tap' as const,
+    total: 1,
+    newlyFailing: [],
+    flaky: [],
+    alreadyFailing: [],
+  };
+  const verdict = (over: object) =>
+    judge({ tests, capture: summary(over), divergences: [] }).verdict;
+
+  it('is inconclusive when calls were seen and none could be replayed', () => {
+    expect(verdict({ skipped: { callback: 2 } })).toBe('inconclusive');
+    expect(verdict({ status: 'disabled' })).toBe('inconclusive');
+  });
+
+  it('is unexercised when no call was seen at all', () => {
+    expect(verdict({})).toBe('unexercised');
+  });
+
+  it('says which calls were left out of a pass', () => {
+    const result = judge({
+      tests,
+      capture: summary({ recorded: 1, replayed: 1, skipped: { class_instance: 1 } }),
+      divergences: [],
+    });
+    expect(result).toMatchObject({ verdict: 'compatible' });
+    expect(result.reasons.join()).toContain('class instance');
+  });
+});

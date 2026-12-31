@@ -35,41 +35,57 @@ function shape(value: Encoded | undefined): string {
 }
 
 type Entry = [string, unknown];
+type Tagged = { $?: unknown; e?: Entry[]; p?: string[] } | null;
 
-const isPublic = ([key, value]: Entry) =>
-  !/^[_$~]/.test(key) && (value as { $?: unknown } | null)?.$ !== 'function';
+/** Plain values, and lists of them: what code reads off a library object. */
+function isData(value: unknown): boolean {
+  if (Array.isArray(value)) return value.every(isData);
+  if (value === null || typeof value !== 'object') return true;
+  return ['undefined', 'number', 'bigint', 'date'].includes(String((value as Tagged)?.$));
+}
+
+const isPublic = ([key, value]: Entry) => !/^[_$~]/.test(key) && isData(value);
 
 /**
- * A library object differs between releases in ways no caller sees: private
- * state, methods, and properties the new release added. Only what was public
- * before is held against the new one.
+ * A library object differs between releases in ways no caller sees: private state,
+ * methods, options and registries it holds, and what the new release added. What
+ * is held against the new release is the public data the old one had. The rest
+ * shows in what the object's methods return.
  */
-function comparable(before: unknown, after: unknown): [unknown, unknown] {
+function comparable(before: unknown, after: unknown, inError = false): [unknown, unknown] {
   if (Array.isArray(before) && Array.isArray(after) && before.length === after.length) {
-    const pairs = before.map((item, i) => comparable(item, after[i]));
+    const pairs = before.map((item, i) => comparable(item, after[i], inError));
     return [pairs.map(([a]) => a), pairs.map(([, b]) => b)];
   }
-  const a = before as { $?: unknown; e?: Entry[] } | null;
-  const b = after as { $?: unknown; e?: Entry[] } | null;
+  const a = before as Tagged;
+  const b = after as Tagged;
   // A getter is never run, so nothing is known about what it returns.
   if (a?.$ === 'accessor' || b?.$ === 'accessor') return [null, null];
   // Nor is a returned function, and how many parameters it declares is no behaviour.
   if (a?.$ === 'function' && b?.$ === 'function') return [null, null];
-  if (!a?.e || !b?.e || a.$ !== b.$ || (a.$ !== 'object' && a.$ !== 'instance')) {
-    return [before, after];
-  }
+  if (!a || !b || a.$ !== b.$) return [before, after];
+  if (a.$ !== 'object' && a.$ !== 'instance' && a.$ !== 'error') return [before, after];
   const instance = a.$ === 'instance';
-  const old = new Map(instance ? a.e.filter(isPublic) : a.e);
-  const next = new Map(instance ? b.e.filter(([key]) => old.has(key)) : b.e);
+  const error = a.$ === 'error';
+  const old = new Map(instance ? (a.e ?? []).filter(isPublic) : (a.e ?? []));
+  // Details added to an error, however deep, break nobody.
+  const additionsIgnored = instance || error || inError;
+  const next = new Map(additionsIgnored ? (b.e ?? []).filter(([key]) => old.has(key)) : b.e);
   for (const [key, value] of old) {
-    if (!next.has(key)) continue;
-    const [x, y] = comparable(value, next.get(key));
+    if (!next.has(key)) {
+      // A field that became a getter is still there.
+      if (instance && b.p?.includes(key)) old.delete(key);
+      continue;
+    }
+    const [x, y] = comparable(value, next.get(key), inError || error);
     old.set(key, x);
     next.set(key, y);
   }
+  const { p: _a, ...left } = a;
+  const { p: _b, ...right } = b;
   return [
-    { ...a, e: [...old] },
-    { ...b, e: [...next] },
+    { ...left, ...(a.e || b.e ? { e: [...old] } : {}) },
+    { ...right, ...(a.e || b.e ? { e: [...next] } : {}) },
   ];
 }
 

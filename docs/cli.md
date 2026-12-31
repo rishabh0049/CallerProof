@@ -25,7 +25,7 @@ callerproof <command> [options]
 | `2`  | Something could not be verified, or the command was wrong or failed |
 
 A run exits with `2` if any consumer is inconclusive, or if nothing was verified at all. One consumer
-whose tests never load the library does not fail a run that verified others.
+with no recorded call (**Not exercised**) does not fail a run that verified others.
 
 `--allow-inconclusive` turns "could not be verified" into success. Use it only when you have decided
 that a partial check is acceptable.
@@ -78,6 +78,8 @@ a local one.
 
 Only consumers with a contract are checked. One that has never been recorded does not appear at all, so
 compare the list in the report with the consumers you expect.
+
+It also fails if a consumer has a record and none of its records can be read.
 
 If shared memory is configured and cannot be reached, `verify` fails: checking against part of the
 contracts would look like a pass.

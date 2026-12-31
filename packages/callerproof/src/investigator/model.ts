@@ -59,10 +59,18 @@ function apiKey(
     (settings.baseUrl ? undefined : env[fallback]?.trim() || undefined);
   if (key && settings.baseUrl) {
     const { protocol, hostname, host } = new URL(settings.baseUrl);
-    if (protocol !== 'https:' && !['127.0.0.1', 'localhost', '[::1]'].includes(hostname)) {
+    const local = ['127.0.0.1', 'localhost', '[::1]'].includes(hostname);
+    if (protocol !== 'https:' && !local) {
       throw new CallerProofError(`Refusing to send an API key over plain HTTP to ${host}`, {
         hint: 'Use an https:// URL.',
       });
+    }
+    // A pull request can edit the file, so a remote server must be named twice.
+    if (!local && env.CALLERPROOF_LLM_BASE_URL?.trim() !== settings.baseUrl) {
+      throw new CallerProofError(
+        `Not sending an API key to ${host}, which only the configuration file names`,
+        { hint: `If you trust it, set CALLERPROOF_LLM_BASE_URL to ${settings.baseUrl}` },
+      );
     }
   }
   return key;

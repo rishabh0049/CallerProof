@@ -1,6 +1,6 @@
 /** Get a consumer's source into the workspace and install it. */
 
-import { lstat, mkdir } from 'node:fs/promises';
+import { lstat, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ConsumerConfig } from '../config/config.js';
 import { CallerProofError } from '../util/errors.js';
@@ -78,6 +78,10 @@ export async function installConsumer(session: Session, tree: string): Promise<v
   const has = async (file: string) =>
     Boolean(await lstat(path.join(tree, file)).catch(() => undefined));
   if (!(await has('package.json'))) throw new CallerProofError('The consumer has no package.json');
+  const manifest = await readFile(path.join(tree, 'package.json'), 'utf8').catch(() => '');
+  if (/"(workspace|catalog):/.test(manifest)) {
+    throw new CallerProofError('pnpm workspaces and catalogs are not supported yet');
+  }
   const attempts: string[][] = (await has('package-lock.json'))
     ? [['ci'], ['ci', '--legacy-peer-deps'], ['install']]
     : [['install']];
@@ -89,6 +93,13 @@ export async function installConsumer(session: Session, tree: string): Promise<v
     if (!retry) break;
     result = await npm(session, tree, retry, { network: true, installs: true });
     if (next >= attempts.length) break;
+  }
+  // A project may insist on a newer npm than the one here.
+  if (result.code !== 0 && /EBADDEVENGINES/.test(result.stderr)) {
+    result = await npm(session, tree, [...(attempts[0] as string[]), '--force'], {
+      network: true,
+      installs: true,
+    });
   }
   if (result.code !== 0) throw commandFailed('Installing the consumer', result);
 }

@@ -26,7 +26,7 @@ import { groupChanges, plural } from './report/view.js';
 import { CallerProofError, errorMessage } from './util/errors.js';
 import { log } from './util/log.js';
 import { redactDeep } from './util/redact.js';
-import { oneLine } from './util/sanitize.js';
+import { oneLine, slug } from './util/sanitize.js';
 
 export function openLedger(
   config: Config,
@@ -231,7 +231,7 @@ export async function gatherContracts(
   library: string,
   extra: readonly Contract[] = [],
   warnings: string[] = [],
-  stats?: { shared: number },
+  stats?: { shared: number; unreadable?: string[] },
 ): Promise<Contract[]> {
   const latest = Date.now() + CLOCK_SKEW_MS;
   const usable = (contract: Contract) =>
@@ -245,10 +245,15 @@ export async function gatherContracts(
     calls.map((call) => contentKey({ libraryVersion, calls: [...historyOf(call, calls), call] }));
 
   const chosen = new Map<string, Contract[]>();
-  for (const contract of (await context.ledger.listContracts(library)).filter(usable)) {
+  const unreadable: string[] = [];
+  const stored = await context.ledger.listContracts(library, unreadable);
+  for (const contract of stored.filter(usable)) {
     chosen.set(contract.consumer, [contract]);
   }
-  const shared = context.memory ? await context.memory.listContracts(library) : [];
+  const shared = context.memory ? await context.memory.listContracts(library, unreadable) : [];
+  for (const consumer of unreadable) {
+    warnings.push(`The record of ${oneLine(consumer, 80)} could not be read.`);
+  }
   for (const contract of shared.filter(usable)) {
     const local = chosen.get(contract.consumer)?.[0];
     if (!local) {
@@ -272,6 +277,8 @@ export async function gatherContracts(
   }
   const local = await context.ledger.listContracts(library);
   if (stats) {
+    const readable = new Set([...chosen.keys()].map(slug));
+    stats.unreadable = unreadable.filter((consumer) => !readable.has(slug(consumer)));
     const from = new Set(shared);
     stats.shared = [...chosen.values()].flat().filter((contract) => from.has(contract)).length;
   }
@@ -305,13 +312,26 @@ export async function verify(
   options: RunOptions & { library: string; contracts?: readonly Contract[] },
 ): Promise<Run> {
   const warnings: string[] = [];
-  const stats = { shared: 0 };
+  const stats: { shared: number; unreadable?: string[] } = { shared: 0 };
+  // Failing to read shared contracts must fail the run, not quietly check fewer.
+  const contracts = await gatherContracts(
+    context,
+    options.library,
+    options.contracts,
+    warnings,
+    stats,
+  );
+  if (stats.unreadable?.length) {
+    throw new CallerProofError(
+      `Cannot verify: nothing readable for ${oneLine(stats.unreadable.join(', '), 200)}.`,
+      { hint: 'Record that consumer again, or remove its entry from the datapack.' },
+    );
+  }
   const run = await runVerify({
     ...options,
     config: context.config,
     baseDir: context.baseDir,
-    // Failing to read shared contracts must fail the run, not quietly check fewer.
-    contracts: await gatherContracts(context, options.library, options.contracts, warnings, stats),
+    contracts,
     accepted: await loadAccepted(context.baseDir),
     onProgress: context.onProgress,
     onFindings: insights(context),

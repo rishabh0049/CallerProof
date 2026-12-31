@@ -12,6 +12,10 @@ const PATTERNS: ReadonlyArray<[RegExp, string]> = [
   [/\bgh[pousr]_[A-Za-z0-9]{30,}\b/g, '[github-token]'],
   [/\bgithub_pat_[A-Za-z0-9_]{30,}\b/g, '[github-token]'],
   [/\bnpm_[A-Za-z0-9]{30,}\b/g, '[npm-token]'],
+  [/\b[sr]k_live_[A-Za-z0-9]{16,}/g, '[stripe-key]'],
+  [/\bhf_[A-Za-z0-9]{30,}\b/g, '[huggingface-token]'],
+  [/\bglpat-[A-Za-z0-9_-]{20,}/g, '[gitlab-token]'],
+  [/https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/]{20,}/g, '[slack-webhook]'],
   [/\bsk-ant-[A-Za-z0-9_-]{20,}/g, '[anthropic-key]'],
   [/\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}/g, '[api-key]'],
   [/\bAIza[0-9A-Za-z_-]{30,}/g, '[google-key]'],
@@ -20,7 +24,7 @@ const PATTERNS: ReadonlyArray<[RegExp, string]> = [
   // Bounded repeats: with open ones, crafted input takes quadratic time.
   [/\beyJ[A-Za-z0-9_-]{8,4096}\.[A-Za-z0-9_-]{8,8192}\.[A-Za-z0-9_-]{8,}/g, '[jwt]'],
   // user:password@ in a URL
-  [/\b([a-z][a-z0-9+.-]{0,30}:\/\/)[^\s/:@]{1,256}:[^\s/@]{1,512}@/gi, '$1[credentials]@'],
+  [/\b([a-z][a-z0-9+.-]{0,30}:\/\/)[^\s/:@]{0,256}:[^\s/@]{1,512}@/gi, '$1[credentials]@'],
   [/\b(bearer\s+)[A-Za-z0-9._~+/-]{16,}=*/gi, '$1[token]'],
   [
     /\b((?:api[_-]?key|secret|token|passwd|password|client[_-]?secret)["']?\s*[:=]\s*["']?)[^\s"',;]{8,}/gi,
@@ -46,8 +50,9 @@ export function redactDeep<T>(value: T): T {
   return value;
 }
 
+/** Matches the end of a name, so "refreshToken" and "x-api-key" count. */
 const SECRET_KEY =
-  /^(?:password|passwd|secret|client[_-]?secret|api[_-]?key|access[_-]?token|token|authorization|private[_-]?key)$/i;
+  /(?:password|passwd|pwd|secret|api[_-]?key|token|authorization|private[_-]?key|access[_-]?key)$/i;
 
 /**
  * True when an encoded value looks like it carries a credential: a known token

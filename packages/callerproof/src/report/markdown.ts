@@ -84,6 +84,8 @@ function testOutput(consumer: ConsumerResult): string {
   );
 }
 
+const MAX_COMMENT = 65_000;
+
 export function renderMarkdown(run: Run): string {
   const { library } = run;
   // Worst first, so that whatever is left out matters least.
@@ -168,5 +170,8 @@ export function renderMarkdown(run: Run): string {
     out += next;
     outputs++;
   }
-  return out;
+  // GitHub refuses a longer comment, which would leave the previous one standing.
+  return out.length > MAX_COMMENT
+    ? `${out.slice(0, MAX_COMMENT)}\n\n_Cut off: see the run report._\n`
+    : out;
 }

@@ -100,7 +100,7 @@ function accessor(base: string, segment: string): string {
 }
 
 export function exportName(path: readonly string[]): string {
-  return path.length === 0 ? '(default)' : path.join('.');
+  return path.length === 0 ? '(default)' : path.join('.').replaceAll('.()', '()');
 }
 
 /** The call as the consumer would write it, for reports. */
@@ -111,6 +111,8 @@ export function describeCall(call: CallRecord, library: string): string {
   if (call.kind === 'read') return name;
   const args = call.args.map((arg) => toSource(arg)).join(', ');
   if (call.kind === 'construct') return `new ${name}(${args})`;
+  // Calling what an earlier call returned.
+  if (call.path.at(-1) === '()') return `${exportName(call.path.slice(0, -1))}(…)(${args})`;
   if (call.kind === 'method') {
     const owner = call.path.slice(0, -1).join('.') || 'instance';
     return `<${owner}>.${call.path.at(-1)}(${args})`;
@@ -207,6 +209,7 @@ export function reproScript(call: CallRecord, history: readonly CallRecord[]): s
     if (record.kind === 'method') {
       const instance = record.ref === undefined ? undefined : refs.get(record.ref);
       const name = record.path.at(-1);
+      if (name === '()') return instance && `${instance}(${args})`;
       return instance && name ? `${accessor(instance, name)}(${args})` : undefined;
     }
     const target = record.path.reduce(

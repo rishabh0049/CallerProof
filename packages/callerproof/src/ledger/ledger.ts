@@ -22,7 +22,8 @@ export interface Ledger {
   listRuns(limit?: number): Promise<RunSummary[]>;
   /** Replaces the previous contract for the same library and consumer. */
   saveContract(contract: Contract): Promise<void>;
-  listContracts(library?: string): Promise<Contract[]>;
+  /** `unreadable` collects the names of records that are there and cannot be read. */
+  listContracts(library?: string, unreadable?: string[]): Promise<Contract[]>;
   close(): Promise<void>;
 }
 

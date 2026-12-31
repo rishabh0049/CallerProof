@@ -60,6 +60,20 @@ describe('Meko memory', () => {
     expect(await memory.recall('a', 'fact')).toEqual(['a fact']);
   });
 
+  it('keeps an honest contract when a newer or future one cannot be trusted', async () => {
+    const meko = new FakeMeko();
+    const memory = new MekoMemory(meko);
+    await memory.publishContract(contract());
+    const [conversation] = meko.conversations;
+    const stored = conversation?.messages.at(0) as unknown as { output: string };
+    const honest = JSON.parse(stored.output);
+    const plant = (change: object) =>
+      conversation?.messages.push({ output: JSON.stringify({ ...honest, ...change }) } as never);
+    plant({ recordedAt: '9999-01-01T00:00:00.000Z', sha256: '0'.repeat(64) });
+    plant({ recordedAt: '2026-06-01T00:00:00.000Z', sha256: '1'.repeat(64) });
+    expect(await memory.listContracts('lib')).toHaveLength(1);
+  });
+
   it('does not store a contract again when only run noise differs', async () => {
     const meko = new FakeMeko();
     const memory = new MekoMemory(meko);
@@ -122,7 +136,9 @@ describe('Meko memory', () => {
         recordedAt: '2027-01-01T00:00:00.000Z',
       }),
     });
-    expect(await memory.listContracts('lib')).toEqual([]);
+    const unreadable: string[] = [];
+    expect(await memory.listContracts('lib', unreadable)).toEqual([]);
+    expect(unreadable).toEqual(['web']);
   });
 
   it('compresses a contract too large to come back inline, and still reads it', async () => {

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { Command, CommanderError } from 'commander';
 import { check, gatherContracts, verify } from '../app.js';
 import { jsonSchema } from '../config/config.js';
-import { ACCEPTED_FILE, loadAccepted, saveAccepted } from '../domain/accept.js';
+import { ACCEPTED_FILE, updateAccepted } from '../domain/accept.js';
 import { exportName } from '../domain/format.js';
 import type { Contract } from '../domain/types.js';
 import type { FailOn } from '../domain/verdict.js';
@@ -269,18 +269,20 @@ program
           hint: 'Copy the id from a report. If it came from another machine, add --force.',
         });
       }
-      const accepted = new Map((await loadAccepted(baseDir)).map((item) => [item.id, item]));
-      for (const id of ids) {
-        const name = known.get(id);
-        if (!name) log.warn('accept', 'Recording an id this machine has not seen', { id });
-        accepted.set(id, {
-          id,
-          reason,
-          ...(name ? { export: name.slice(0, 300) } : {}),
-          at: new Date().toISOString().slice(0, 10),
-        });
-      }
-      await saveAccepted(baseDir, [...accepted.values()]);
+      await updateAccepted(baseDir, (current) => {
+        const accepted = new Map(current.map((item) => [item.id, item]));
+        for (const id of ids) {
+          const name = known.get(id);
+          if (!name) log.warn('accept', 'Recording an id this machine has not seen', { id });
+          accepted.set(id, {
+            id,
+            reason,
+            ...(name ? { export: name.slice(0, 300) } : {}),
+            at: new Date().toISOString().slice(0, 10),
+          });
+        }
+        return [...accepted.values()];
+      });
       process.stdout.write(
         `Accepted ${plural(ids.length, 'change')} in ${ACCEPTED_FILE}. Commit it so reviewers see why.\n`,
       );
@@ -341,6 +343,7 @@ program
 for (const [signal, number] of [
   ['SIGHUP', 1],
   ['SIGINT', 2],
+  ['SIGQUIT', 3],
   ['SIGTERM', 15],
 ] as const) {
   process.once(signal, () => {

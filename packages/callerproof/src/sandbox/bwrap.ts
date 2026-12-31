@@ -133,6 +133,9 @@ export function bwrapArgs(
       `${WORK}/${dir}`,
     ]),
     ...(spec.cache ? ['--bind', spec.cache, CACHE] : []),
+    // Nothing outside the mounts above can be written to.
+    '--remount-ro',
+    '/',
     '--chdir',
     spec.cwd ? `${WORK}/${spec.cwd}` : WORK,
     ...Object.entries(env).flatMap(([key, value]) => ['--setenv', key, value]),

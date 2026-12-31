@@ -17,7 +17,8 @@ export interface Memory {
   readonly name: string;
   publishContract(contract: Contract): Promise<boolean>;
   /** The newest contract of each consumer. */
-  listContracts(library: string): Promise<Contract[]>;
+  /** `unreadable` collects consumers whose shared record could not be read at all. */
+  listContracts(library: string, unreadable?: string[]): Promise<Contract[]>;
   /** Explanations already worked out, keyed by the signature of the change. */
   findExplanations(library: string): Promise<Map<string, Explanation>>;
   saveExplanation(library: string, key: string, explanation: Explanation): Promise<void>;

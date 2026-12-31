@@ -16,6 +16,14 @@ export const failed = (run: TestRun) => run.timedOut || run.exitCode !== 0;
 const vanished = (name: string, run: TestRun) =>
   !run.results.has(name) && failed(run) && !run.timedOut;
 
+/**
+ * A run can pass and still not have run a test that passed before: new code that
+ * calls `process.exit(0)` ends the file early. A run that reported nothing by name
+ * says nothing either way.
+ */
+const didNotRun = (name: string, run: TestRun) =>
+  !failed(run) && run.format !== 'exit-code' && (run.results.get(name) ?? 'skip') === 'skip';
+
 /** True when a second candidate run is needed to separate a break from flakiness. */
 export function needsConfirmation(baseline: readonly TestRun[], candidate: TestRun): boolean {
   if (failed(candidate) && baseline.some((run) => !failed(run))) return true;
@@ -23,7 +31,7 @@ export function needsConfirmation(baseline: readonly TestRun[], candidate: TestR
   return (
     [...candidate.results].some(([name, status]) => status === 'fail' && passedBefore(name)) ||
     [...(baseline[0]?.results.keys() ?? [])].some(
-      (name) => passedBefore(name) && vanished(name, candidate),
+      (name) => passedBefore(name) && (vanished(name, candidate) || didNotRun(name, candidate)),
     )
   );
 }
@@ -37,6 +45,7 @@ export function compareRuns(
   const flaky: string[] = [];
   const alreadyFailing: string[] = [];
   const names = new Set(baseline.flatMap((run) => [...run.results.keys()]));
+  const missing: string[] = [];
 
   for (const name of names) {
     const before = new Set<TestStatus | undefined>(baseline.map((run) => run.results.get(name)));
@@ -50,13 +59,16 @@ export function compareRuns(
       );
       if (after.every((status) => status === 'fail')) newlyFailing.push(name);
       else if (after.includes('fail')) flaky.push(name);
+      else if (candidate.every((run) => didNotRun(name, run))) missing.push(name);
     }
   }
 
   const baselineGreen = baseline.every((run) => !failed(run));
   const candidateRed = candidate.every(failed);
   const hung = candidate.every((run) => run.timedOut);
-  if ((baselineGreen || hung) && candidateRed && newlyFailing.length === 0) {
+  // Tests that hang before the change as well say nothing about the change.
+  const hungBefore = baseline.some((run) => run.timedOut);
+  if ((baselineGreen || (hung && !hungBefore)) && candidateRed && newlyFailing.length === 0) {
     newlyFailing.push(hung ? SUITE_TIMEOUT : SUITE_FAILED);
   } else if (baselineGreen && !candidateRed && candidate.some(failed) && flaky.length === 0) {
     flaky.push(SUITE_FAILED);
@@ -86,6 +98,10 @@ export function compareRuns(
   // fails now proves nothing either way.
   if (names.size === 0 && !baselineGreen && candidateRed && newlyFailing.length === 0) {
     return { summary, failure: 'its tests are flaky, and fail with the new version' };
+  }
+  if (missing.length && newlyFailing.length === 0) {
+    const what = missing.length === 1 ? '1 test' : `${missing.length} tests`;
+    return { summary, failure: `${what} that passed before did not run with the new version` };
   }
   return { summary };
 }

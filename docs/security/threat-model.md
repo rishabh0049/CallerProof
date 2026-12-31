@@ -27,7 +27,7 @@
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Read host files or secrets             | Writable: the workspace, plus a package cache during installs when lifecycle scripts are off. Readable: also system directories and Node.js. No host environment passes in |
 | Reach the network, exfiltrate          | No network during build, tests and replay                                                                                                                                  |
-| Escalate privileges                    | All capabilities dropped, `no-new-privileges`, non-root user, read-only root filesystem                                                                                    |
+| Escalate privileges                    | All capabilities dropped, `no-new-privileges`, non-root user, read-only system directories                                                                                 |
 | Exhaust resources                      | Timeouts; with Docker also memory, CPU and process limits                                                                                                                  |
 | Run code during install                | Lifecycle scripts are off by default, and packing never runs them                                                                                                          |
 | Turn isolation off from a pull request | No configuration setting disables the sandbox                                                                                                                              |
@@ -73,6 +73,10 @@ Test names, error messages and arguments are attacker controlled.
 Calls whose arguments or results look like credentials are dropped, not masked, before anything is
 stored. Detection is pattern based and cannot be complete: treat ledgers and datapacks as sensitive.
 
+Anyone who can write to your datapack can publish a newer record of a consumer that covers less. Records
+on your machine are still replayed beside it, but in CI there may be none. Give write access only to people
+you trust to decide what is checked.
+
 ### Shared memory key
 
 A Meko Cloud key opens its owner's whole account, while the address it would be sent to sits in a file that any
@@ -89,15 +93,19 @@ container image listens on all interfaces, so it refuses to serve anything until
 
 Runs on `pull_request`, never `pull_request_target`. Settings come from the base branch. Inputs reach
 scripts through environment variables, not string interpolation. Workflow commands are switched off
-while third-party text is printed. Actions it uses are pinned to commits. With `private-consumers`, logs,
-summary and comment carry counts only.
+while third-party text is printed. Actions it uses are pinned to commits; the workflow that `init` writes
+refers to this action by branch, so pin it to a commit if you need to. With `private-consumers`, logs,
+summary and comment carry counts only. That hides consumers from readers, not from the pull request's
+author: their code runs inside each consumer's tests.
 
 ## Not defended against
 
 - A library that deliberately fakes results: it shares a process with the replayer.
-- A hostile `callerproof.config.json` on your own machine: it names the commands, the consumers and, with
-  `investigator.baseUrl`, the server that receives `CALLERPROOF_LLM_API_KEY`. Treat it like a `package.json`
-  script.
+- A hostile `callerproof.config.json` on your own machine: it names the commands and the consumers. Treat
+  it like a `package.json` script. When checking someone else's branch, use your own branch's configuration
+  with `--config`.
+- Escape through the kernel from bubblewrap, which allows nested user namespaces and filters no system
+  calls.
 - Kernel vulnerabilities reachable from a container or user namespace. Use a disposable machine for
   code you actively distrust.
 - Malicious packages that act only when installed on a developer's machine by other tools.
