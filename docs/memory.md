@@ -1,6 +1,6 @@
 # Shared memory
 
-[Meko](https://github.com/yugabyte/meko) is the context layer that teammates, CI and coding agents
+[Meko](https://docs.mekodata.ai/) is the context layer that teammates, CI and coding agents
 share. It is optional: without it CallerProof keeps runs and contracts in the local ledger.
 
 ## What is stored
@@ -25,7 +25,7 @@ Contracts over 900 KiB are stored compressed, to stay under the size Meko Cloud 
 
 ## Set up
 
-1. Install and start Meko, following [its instructions](https://github.com/yugabyte/meko). A local
+1. Install and start Meko, following [its documentation](https://docs.mekodata.ai/). A local
    server listens on `http://127.0.0.1:7777`.
 2. Make the key available, without writing it into any file that is committed:
 

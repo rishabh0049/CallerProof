@@ -90,7 +90,7 @@ suggests extra inputs to try; it never decides whether something broke.
 ## Shared memory: verify without the consumer's code
 
 A maintainer usually cannot read the code that depends on their library. With
-[Meko](https://github.com/yugabyte/meko) as shared memory, consumers publish only _how they call it_,
+[Meko](https://docs.mekodata.ai/) as shared memory, consumers publish only _how they call it_,
 and the maintainer verifies a change against that:
 
 ```sh
