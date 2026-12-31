@@ -1,7 +1,7 @@
 /** The system of record for runs and for the usage each consumer published. */
 
+import { groupChanges } from '../domain/summary.js';
 import type { Contract, Run } from '../domain/types.js';
-import { groupChanges } from '../report/view.js';
 
 export interface RunSummary {
   id: string;

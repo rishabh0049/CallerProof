@@ -28,7 +28,7 @@ const gitSource = z.strictObject({
 const pathSource = z.strictObject({ path: z.string().min(1) });
 
 /** A version of the library: a published release or a directory. */
-export const versionSpec = z
+const versionSpec = z
   .string()
   .regex(
     /^(npm:[A-Za-z0-9][A-Za-z0-9.+_-]*|path:.+)$/,

@@ -6,10 +6,10 @@
 import { randomUUID } from 'node:crypto';
 import type { Config } from '../config/config.js';
 import type { Accepted } from '../domain/accept.js';
+import { plural } from '../domain/summary.js';
 import { diffSurface } from '../domain/surface.js';
 import type { ConsumerResult, Contract, Divergence, Run } from '../domain/types.js';
 import { judge, runVerdict } from '../domain/verdict.js';
-import { plural } from '../report/view.js';
 import { CallerProofError } from '../util/errors.js';
 import { VERSION } from '../version.js';
 import { type FindingTools, prepareVersions } from './check.js';

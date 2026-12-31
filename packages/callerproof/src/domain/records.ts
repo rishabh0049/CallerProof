@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { canonical } from './codec.js';
 import type { CallRecord, Contract } from './types.js';
 
-export const MAX_RECORDS = 2000;
+const MAX_RECORDS = 2000;
 
 const signature = (record: CallRecord) =>
   canonical([
@@ -18,7 +18,7 @@ const signature = (record: CallRecord) =>
   ]);
 
 /** The record that produced the instance or value `record` depends on, transitively. */
-export function dependencies(record: CallRecord, byId: ReadonlyMap<string, CallRecord>): string[] {
+function dependencies(record: CallRecord, byId: ReadonlyMap<string, CallRecord>): string[] {
   const out: string[] = [];
   const visit = (value: unknown) => {
     if (value === null || typeof value !== 'object') return;

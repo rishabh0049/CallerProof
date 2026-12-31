@@ -178,3 +178,45 @@ describe('errors, getters and returned functions', () => {
     expect(differs(new Before(), new (class Gone {})())).toBe('value_changed');
   });
 });
+
+describe('data held by a library object', () => {
+  const order = (total: number, items: unknown[], tags = new Map([['a', 1]])) => {
+    class Order {
+      data = { total };
+      items = items;
+      tags = tags;
+    }
+    return new Order();
+  };
+
+  it('is compared however it is nested', () => {
+    const base = order(100, [{ id: 1 }]);
+    expect(differs(base, order(100, [{ id: 1 }]))).toBeUndefined();
+    expect(differs(base, order(-1, [{ id: 1 }]))).toBe('value_changed');
+    expect(differs(base, order(100, []))).toBe('value_changed');
+    expect(differs(base, order(100, [{ id: 1 }], new Map([['a', 2]])))).toBe('value_changed');
+  });
+
+  it('may gain properties at any depth', () => {
+    class More {
+      data = { total: 100, currency: 'EUR' };
+      items = [{ id: 1, note: '' }];
+      tags = new Map([['a', 1]]);
+    }
+    expect(differs(order(100, [{ id: 1 }]), new More())).toBeUndefined();
+  });
+});
+
+describe('what counts as a credential', () => {
+  const carries = (key: string) =>
+    containsSecret(codec.encode({ [key]: 'identifier' }, { mode: 'result' }));
+
+  it('covers token names that grant access, not positions in a list or a parser', () => {
+    for (const key of ['token', 'accessToken', 'refresh_token', 'apiKey', 'password']) {
+      expect(carries(key), key).toBe(true);
+    }
+    for (const key of ['nextToken', 'pageToken', 'continuationToken']) {
+      expect(carries(key), key).toBe(false);
+    }
+  });
+});

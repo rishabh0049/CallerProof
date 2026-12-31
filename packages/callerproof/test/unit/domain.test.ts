@@ -9,10 +9,8 @@ import { historyOf, mergeRecords } from '../../src/domain/records.js';
 import { parseContract } from '../../src/domain/schema.js';
 import { diffSurface } from '../../src/domain/surface.js';
 import { compareRuns, needsConfirmation } from '../../src/domain/test-compare.js';
-import type { Encoded, Outcome } from '../../src/domain/types.js';
+import type { Encoded, Outcome, TestRun, TestStatus } from '../../src/domain/types.js';
 import { exitCode, judge, worstVerdict } from '../../src/domain/verdict.js';
-import type { TestStatus } from '../../src/runner/report.js';
-import type { TestRun } from '../../src/runner/run-tests.js';
 import { call, capture, contract, divergence, tests } from './helpers.js';
 
 const returns = (value: Encoded): Outcome => ({ type: 'return', value });
@@ -201,6 +199,12 @@ describe('compareRuns', () => {
     const before = [testRun({}), testRun({}, 1)];
     const after = [testRun({}, 1), testRun({}, 1)];
     expect(compareRuns(before, after).failure).toContain('flaky');
+  });
+
+  it('takes a passing test with a new title for the one that stands in its place', () => {
+    const before = [testRun({ 'reads v1.0.0': 'pass' })];
+    expect(compareRuns(before, [testRun({ 'reads v2.0.0': 'pass' })]).failure).toBeUndefined();
+    expect(compareRuns(before, [testRun({})]).failure).toContain('did not run');
   });
 
   it('cannot judge a consumer whose tests are broken to begin with', () => {

@@ -2,13 +2,10 @@ import { redactDeep } from './redact.js';
 import { clean } from './sanitize.js';
 
 const LEVELS = { silent: 0, error: 1, warn: 2, info: 3, debug: 4 } as const;
-export type LogLevel = keyof typeof LEVELS;
+type LogLevel = keyof typeof LEVELS;
 
-let threshold: number = LEVELS[(process.env.CALLERPROOF_LOG as LogLevel) ?? 'info'] ?? LEVELS.info;
-
-export function setLogLevel(level: LogLevel): void {
-  threshold = LEVELS[level];
-}
+const threshold: number =
+  LEVELS[(process.env.CALLERPROOF_LOG as LogLevel) ?? 'info'] ?? LEVELS.info;
 
 function write(
   level: Exclude<LogLevel, 'silent'>,

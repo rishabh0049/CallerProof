@@ -5,7 +5,7 @@ import { type CallRecord, type Contract, exportName } from 'callerproof/ledger';
 /** Shades in the heat scale. */
 export const HEAT_STEPS = 5;
 
-export interface Cell {
+interface Cell {
   consumer: string;
   calls: CallRecord[];
   /** 0 when unused, otherwise 1 to HEAT_STEPS relative to the busiest cell. */

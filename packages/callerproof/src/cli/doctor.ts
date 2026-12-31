@@ -1,13 +1,13 @@
 /** Say what will and will not work on this machine, before a run finds out. */
 
 import { openLedger, openMemory } from '../app.js';
+import type { Loaded } from '../context.js';
 import { createModelClient } from '../investigator/model.js';
 import { memoryTarget } from '../memory/mcp.js';
 import { bwrapAvailable, dockerAvailable } from '../sandbox/select.js';
 import { errorMessage } from '../util/errors.js';
 import { exec } from '../util/exec.js';
 import { oneLine } from '../util/sanitize.js';
-import type { Loaded } from './context.js';
 
 export interface Check {
   name: string;

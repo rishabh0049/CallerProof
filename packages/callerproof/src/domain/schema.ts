@@ -5,7 +5,7 @@
 
 import { isBuiltin } from 'node:module';
 import { z } from 'zod';
-import type { CallRecord, Contract, Encoded } from './types.js';
+import type { Contract, Encoded } from './types.js';
 
 // A leading "-" is legal on the registry but would be read as a flag by npm.
 export const PACKAGE_NAME = /^(?:@[a-z0-9~][a-z0-9-._~]*\/)?[a-z0-9~][a-z0-9-._~]*$/;
@@ -50,7 +50,7 @@ const outcome = z.object({
   value: encoded.optional(),
 });
 
-export const callRecordSchema = z.object({
+const callRecordSchema = z.object({
   id: z.string().max(100),
   entry: z.string().max(300),
   format: z.enum(['cjs', 'esm']),
@@ -82,7 +82,7 @@ export const captureLineSchema = z.union([
   callRecordSchema,
 ]);
 
-export const contractSchema = z.object({
+const contractSchema = z.object({
   schema: z.literal('callerproof.contract/v1'),
   library: z.string().max(214).regex(PACKAGE_NAME),
   libraryVersion: z.string().max(100),
@@ -117,5 +117,3 @@ export function parseContract(input: unknown): Contract {
   }
   return contract as Contract;
 }
-
-export type ParsedCall = CallRecord;

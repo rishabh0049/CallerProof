@@ -8,7 +8,7 @@ import path from 'node:path';
 import { CallerProofError } from '../util/errors.js';
 import type { ExecResult } from '../util/exec.js';
 
-export type SandboxKind = 'docker' | 'bwrap' | 'host';
+type SandboxKind = 'docker' | 'bwrap' | 'host';
 
 export interface SandboxRun {
   /** Host directory exposed at `mountPoint`, read-write unless `readOnly`. */

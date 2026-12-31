@@ -11,6 +11,7 @@ import type { Config } from './config/config.js';
 import { loadAccepted } from './domain/accept.js';
 import { describeCall, describeChange } from './domain/format.js';
 import { contentKey, historyOf } from './domain/records.js';
+import { groupChanges, plural } from './domain/summary.js';
 import type { Contract, Run } from './domain/types.js';
 import { investigate } from './investigator/investigate.js';
 import { createModelClient } from './investigator/model.js';
@@ -22,7 +23,6 @@ import { MekoMemory } from './memory/meko.js';
 import type { Memory, TraceStep } from './memory/memory.js';
 import { type FindingTools, runCheck } from './pipeline/check.js';
 import { runVerify } from './pipeline/verify.js';
-import { groupChanges, plural } from './report/view.js';
 import { CallerProofError, errorMessage } from './util/errors.js';
 import { log } from './util/log.js';
 import { redactDeep } from './util/redact.js';
@@ -224,7 +224,7 @@ const CLOCK_SKEW_MS = 10 * 60_000;
 
 /**
  * The contracts to check, grouped by consumer. One handed over explicitly stands
- * alone. A newer shared one replaces the local one only if it covers all its calls.
+ * alone. A newer shared one with calls of its own is checked beside the local one.
  */
 export async function gatherContracts(
   context: Pick<AppContext, 'ledger' | 'memory'>,
@@ -261,21 +261,16 @@ export async function gatherContracts(
       continue;
     }
     if (!newer(contract, local)) continue;
-    const offered = new Set(keys(contract));
-    if (keys(local).every((key) => offered.has(key))) {
-      chosen.set(contract.consumer, [contract]);
-      continue;
+    // Shared memory is writable by others. Its record is replayed beside the local one,
+    // never in its place, so it can neither take calls away nor affect their results.
+    const known = new Set(keys(local));
+    if (keys(contract).some((key) => !known.has(key))) {
+      chosen.set(contract.consumer, [local, contract]);
     }
-    // Shared memory is writable by others: it may add calls, never take any away.
-    warnings.push(
-      `The shared record of ${oneLine(contract.consumer, 80)} lacks calls in the local one; both are used.`,
-    );
-    chosen.set(contract.consumer, [local, contract]);
   }
   for (const contract of extra.filter((item) => item.library === library)) {
     chosen.set(contract.consumer, [contract]);
   }
-  const local = await context.ledger.listContracts(library);
   if (stats) {
     const readable = new Set([...chosen.keys()].map(slug));
     stats.unreadable = unreadable.filter((consumer) => !readable.has(slug(consumer)));
@@ -284,7 +279,7 @@ export async function gatherContracts(
   }
   return mergeNames(
     [...chosen.entries()].sort(([a], [b]) => a.localeCompare(b)).flatMap(([, found]) => found),
-    local,
+    stored,
   );
 }
 

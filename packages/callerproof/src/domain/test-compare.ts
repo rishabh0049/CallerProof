@@ -1,8 +1,6 @@
 /** Which tests fail because of the new version, and which were never reliable. */
 
-import type { TestStatus } from '../runner/report.js';
-import type { TestRun } from '../runner/run-tests.js';
-import type { TestSummary } from './types.js';
+import type { TestRun, TestStatus, TestSummary } from './types.js';
 
 const SUITE_FAILED = '(test command exits with an error)';
 const SUITE_TIMEOUT = '(test command timed out)';
@@ -99,7 +97,11 @@ export function compareRuns(
   if (names.size === 0 && !baselineGreen && candidateRed && newlyFailing.length === 0) {
     return { summary, failure: 'its tests are flaky, and fail with the new version' };
   }
-  if (missing.length && newlyFailing.length === 0) {
+  // A title may quote the library's version: a new passing test then stands for the old one.
+  const renamed = [...(candidate.at(-1)?.results ?? [])].filter(
+    ([name, status]) => status === 'pass' && !names.has(name),
+  ).length;
+  if (missing.length > renamed && newlyFailing.length === 0) {
     const what = missing.length === 1 ? '1 test' : `${missing.length} tests`;
     return { summary, failure: `${what} that passed before did not run with the new version` };
   }

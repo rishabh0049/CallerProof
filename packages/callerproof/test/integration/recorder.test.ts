@@ -15,6 +15,7 @@ import type { CallRecord } from '../../src/domain/types.js';
 import { readCapture, redactSafely } from '../../src/pipeline/capture.js';
 import { diffBehaviour } from '../../src/pipeline/diff.js';
 import type { Harness } from '../../src/pipeline/library.js';
+import { createProbe } from '../../src/pipeline/probe.js';
 import { replay } from '../../src/pipeline/replay.js';
 import { openSession, type Session } from '../../src/pipeline/session.js';
 import { instrumentTree, RUNTIME_DIR } from '../../src/workspace/instrument.js';
@@ -162,6 +163,21 @@ describe('recorder', () => {
     expect(records.find((record) => record.entry === 'fixture-lib/extra')?.args).toEqual(['z']);
   });
 
+  it('places calls made from a directory with brackets in its name', async () => {
+    const app = scratch({ 'test/(group)/a.js': "require('fixture-lib').add(2, 3);\n" });
+    write(path.join(app, 'node_modules', 'fixture-lib'), library);
+    await instrumentTree({
+      sandbox: session.sandbox,
+      root: app,
+      copies: await findPackageCopies(app, 'fixture-lib'),
+      name: 'fixture-lib',
+      specifiers: [],
+    });
+    execFileSync(process.execPath, ['test/(group)/a.js'], { cwd: app });
+    const added = (await readCapture(app, 'fixture-lib')).records.find((r) => r.path[0] === 'add');
+    expect(added?.at).toBe('test/(group)/a.js:1');
+  });
+
   it('skips, and counts, calls it could not replay', () => {
     expect(calls('map')).toHaveLength(0);
     expect(skipped.function).toBe(1);
@@ -176,6 +192,27 @@ describe('recorder', () => {
         expect(result && fingerprint(result), record.path.join('.')).toBe(fingerprint(record));
       }
     }
+  });
+
+  it('tries other inputs against both versions', async () => {
+    const changed = { ...harness, dir: scratch(), version: '2.0.0' };
+    cpSync(harness.dir, changed.dir, { recursive: true });
+    write(path.join(changed.dir, 'node_modules', 'fixture-lib'), {
+      'index.js': 'exports.add = (a, b) => (a > 10 ? a : a + b);',
+    });
+    const probe = createProbe(session, harness, changed);
+    const add = records.find((record) => record.path[0] === 'add') as CallRecord;
+    expect(
+      await probe(add, [
+        [1, 2],
+        [20, 1],
+      ]),
+    ).toEqual([
+      { call: 'fixture-lib.add(1, 2)', before: 'returns 3', after: 'returns 3', changed: false },
+      { call: 'fixture-lib.add(20, 1)', before: 'returns 21', after: 'returns 20', changed: true },
+    ]);
+    const method = records.find((record) => record.kind === 'method') as CallRecord;
+    expect(await probe(method, [[1]])).toEqual([]);
   });
 
   it('writes reproductions that pass against the recorded version', () => {
@@ -344,6 +381,74 @@ describe('what the replayer cannot take at face value', () => {
     expect(results.get('x')?.outcome).toMatchObject({
       type: 'throw',
       value: { message: 'removed' },
+    });
+  });
+});
+
+describe('recording must not change what the library does', () => {
+  const tricky = {
+    'package.json': { name: 'tricky', version: '1.0.0' },
+    'index.js': `
+      let kept;
+      exports.register = (hooks) => { kept = hooks.onDone; };
+      exports.registered = () => kept;
+      const twice = (n) => n * 2;
+      exports.matcher = (id) => twice;
+      exports.run = (options) => Boolean(options.strict);
+      exports.check = (value) => {
+        const error = new TypeError('bad ' + value);
+        error.original = error;
+        error.timestamp = Date.now();
+        error.field = 'name';
+        throw error;
+      };
+    `,
+  };
+  const app = `
+    const assert = require('node:assert/strict');
+    const lib = require('tricky');
+    const mine = () => 'done';
+    lib.register({ onDone: mine });
+    assert.equal(lib.registered(), mine);
+    const first = lib.matcher(0);
+    assert.equal(first(4), 8);
+    assert.equal(String(first), '(n) => n * 2');
+    for (let i = 1; i < 130; i++) assert.equal(lib.matcher(i), first);
+    for (let i = 0; i < 130; i++) lib.run({ id: i });
+    lib.run({ strict: true });
+    assert.throws(() => lib.check('x'), TypeError);
+  `;
+  let captured: CallRecord[];
+
+  beforeAll(async () => {
+    const tree = scratch({ 'app.js': app });
+    write(path.join(tree, 'node_modules', 'tricky'), tricky);
+    await instrumentTree({
+      sandbox: session.sandbox,
+      root: tree,
+      copies: await findPackageCopies(tree, 'tricky'),
+      name: 'tricky',
+      specifiers: [],
+    });
+    // The consumer's assertions throw here if recording changed anything.
+    execFileSync(process.execPath, ['app.js'], { cwd: tree, stdio: 'pipe' });
+    captured = (await readCapture(tree, 'tricky')).records;
+  });
+
+  it('keeps a call with a new option name past the limit', () => {
+    expect(captured.map((record) => record.args)).toContainEqual([
+      { $: 'object', e: [['strict', true]] },
+    ]);
+  });
+
+  it('records an error that refers to itself, without what differs on every run', () => {
+    const thrown = captured.find((record) => record.path[0] === 'check');
+    expect(thrown?.outcome.value).toMatchObject({
+      name: 'TypeError',
+      e: [
+        ['field', 'name'],
+        ['original', { $: 'cycle' }],
+      ],
     });
   });
 });

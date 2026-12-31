@@ -46,6 +46,12 @@ describe('resolveExports', () => {
     expect(resolve({ './*': './lib/*.js' }, './parse')).toBe('./lib/parse.js');
   });
 
+  it('prefers the more specific of two patterns with the same prefix, as Node does', () => {
+    const field = { './*': './dist/*.js', './*.js': './dist/*.js' };
+    expect(resolve(field, './a.js')).toBe('./dist/a.js');
+    expect(resolve(field, './a')).toBe('./dist/a.js');
+  });
+
   it('refuses blocked subpaths and targets that leave the package', () => {
     expect(resolve({ './*': './lib/*.js', './internal/*': null }, './internal/x')).toBeNull();
     expect(resolve('../outside.js')).toBeUndefined();

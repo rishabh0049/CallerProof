@@ -6,7 +6,7 @@ import { CONFIG_FILE, isSafeGitUrl, parseConfig } from '../config/config.js';
 import { CallerProofError } from '../util/errors.js';
 import { readPackageJson } from '../workspace/entries.js';
 
-export const WORKFLOW_FILE = '.github/workflows/callerproof.yml';
+const WORKFLOW_FILE = '.github/workflows/callerproof.yml';
 
 /** A URL, since the package may be installed globally or not at all. */
 const SCHEMA_URL =

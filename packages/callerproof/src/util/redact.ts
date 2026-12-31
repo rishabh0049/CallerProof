@@ -50,9 +50,12 @@ export function redactDeep<T>(value: T): T {
   return value;
 }
 
-/** Matches the end of a name, so "refreshToken" and "x-api-key" count. */
+/**
+ * Matches the end of a name, so "refreshToken" and "x-api-key" count. A bare
+ * "...token" does not: "nextToken" is usually a place in a list or a parser.
+ */
 const SECRET_KEY =
-  /(?:password|passwd|pwd|secret|api[_-]?key|token|authorization|private[_-]?key|access[_-]?key)$/i;
+  /(?:password|passwd|pwd|secret|api[_-]?key|authorization|private[_-]?key|access[_-]?key|(?:access|refresh|auth|bearer|session|api|id)[_-]?token)$|^token$/i;
 
 /**
  * True when an encoded value looks like it carries a credential: a known token

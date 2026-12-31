@@ -5,12 +5,19 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { assertPackageName, type Config, type ConsumerConfig } from '../config/config.js';
 import type { Accepted } from '../domain/accept.js';
+import { plural } from '../domain/summary.js';
 import { diffSurface } from '../domain/surface.js';
 import { compareRuns, needsConfirmation } from '../domain/test-compare.js';
-import type { CallRecord, ConsumerResult, Contract, Divergence, Run } from '../domain/types.js';
+import type {
+  CallRecord,
+  ConsumerResult,
+  Contract,
+  Divergence,
+  Run,
+  TestRun,
+} from '../domain/types.js';
 import { judge, runVerdict } from '../domain/verdict.js';
-import { plural } from '../report/view.js';
-import { runTests, type TestRun } from '../runner/run-tests.js';
+import { runTests } from '../runner/run-tests.js';
 import { CallerProofError, errorMessage } from '../util/errors.js';
 import { log } from '../util/log.js';
 import { redact } from '../util/redact.js';
@@ -209,6 +216,41 @@ export function missingTests(
   return undefined;
 }
 
+/**
+ * Run the consumer's build, if it has one, on both trees. Returns nothing when
+ * both succeed; the output when only the change breaks it; otherwise why nothing
+ * can be said.
+ */
+async function buildConsumer(
+  session: Session,
+  consumer: ConsumerConfig,
+  trees: { current: string; changed: string; version: string },
+): Promise<{ reason: string } | { output: string } | undefined> {
+  const command = consumer.build;
+  if (!command) return undefined;
+  const build = (workspace: string) =>
+    session.sandbox.run({
+      workspace,
+      command,
+      network: false,
+      env: consumer.env,
+      timeoutMs: session.timeoutMs,
+    });
+
+  if ((await build(trees.current)).code !== 0) {
+    return { reason: `its build fails with ${trees.version}` };
+  }
+  const first = await build(trees.changed);
+  if (first.code === 0) return undefined;
+  if (first.timedOut) return { reason: 'its build fails with the new version' };
+  // Once is not proof: it must fail a second time.
+  const again = await build(trees.changed);
+  if (again.code === 0 || again.timedOut) {
+    return { reason: 'its build fails only some of the time with the new version' };
+  }
+  return { output: clean(`${first.stdout}\n${first.stderr}`) };
+}
+
 async function checkConsumer(
   session: Session,
   consumer: ConsumerConfig,
@@ -291,39 +333,17 @@ async function checkConsumer(
         copies: reached,
         harness: harness.dir,
         name,
-        withDependencies: dependenciesDiffer(installed as never, harness.pkg as never),
+        withDependencies: dependenciesDiffer(installed, harness.pkg),
       });
     }
     // Built after the swap: a bundling or type-checking build reads the library.
-    if (consumer.build) {
-      for (const [root, version] of [
-        [source, baseline.version],
-        [next, 'the new version'],
-      ] as const) {
-        const build = await session.sandbox.run({
-          workspace: root,
-          command: consumer.build,
-          network: false,
-          env: consumer.env,
-          timeoutMs: session.timeoutMs,
-        });
-        if (build.code === 0) continue;
-        if (root === source || build.timedOut) {
-          return inconclusive(`its build fails with ${version}`);
-        }
-        // Once is not proof: it must fail a second time.
-        const again = await session.sandbox.run({
-          workspace: root,
-          command: consumer.build,
-          network: false,
-          env: consumer.env,
-          timeoutMs: session.timeoutMs,
-        });
-        if (again.code === 0 || again.timedOut) {
-          return inconclusive(`its build fails only some of the time with ${version}`);
-        }
-        return buildBroken(clean(`${build.stdout}\n${build.stderr}`));
-      }
+    const failed = await buildConsumer(session, consumer, {
+      current: source,
+      changed: next,
+      version: baseline.version,
+    });
+    if (failed) {
+      return 'output' in failed ? buildBroken(failed.output) : inconclusive(failed.reason);
     }
 
     const test = async (pristine: string, label: string): Promise<TestRun> => {

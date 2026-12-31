@@ -37,11 +37,19 @@ function shape(value: Encoded | undefined): string {
 type Entry = [string, unknown];
 type Tagged = { $?: unknown; e?: Entry[]; p?: string[] } | null;
 
-/** Plain values, and lists of them: what code reads off a library object. */
+const DATA_TAGS = ['undefined', 'number', 'bigint', 'date', 'bytes', 'digest', 'large'];
+
+/**
+ * Values and containers of values: what code reads off a library object. Other
+ * objects and functions it holds are its own business.
+ */
 function isData(value: unknown): boolean {
   if (Array.isArray(value)) return value.every(isData);
   if (value === null || typeof value !== 'object') return true;
-  return ['undefined', 'number', 'bigint', 'date'].includes(String((value as Tagged)?.$));
+  const { $, e, v } = value as { $?: unknown; e?: Entry[]; v?: unknown };
+  if ($ === 'object') return (e ?? []).every(([, item]) => isData(item));
+  if ($ === 'map' || $ === 'set') return isData(v);
+  return DATA_TAGS.includes(String($));
 }
 
 const isPublic = ([key, value]: Entry) => !/^[_$~]/.test(key) && isData(value);
@@ -52,9 +60,9 @@ const isPublic = ([key, value]: Entry) => !/^[_$~]/.test(key) && isData(value);
  * is held against the new release is the public data the old one had. The rest
  * shows in what the object's methods return.
  */
-function comparable(before: unknown, after: unknown, inError = false): [unknown, unknown] {
+function comparable(before: unknown, after: unknown, lenient = false): [unknown, unknown] {
   if (Array.isArray(before) && Array.isArray(after) && before.length === after.length) {
-    const pairs = before.map((item, i) => comparable(item, after[i], inError));
+    const pairs = before.map((item, i) => comparable(item, after[i], lenient));
     return [pairs.map(([a]) => a), pairs.map(([, b]) => b)];
   }
   const a = before as Tagged;
@@ -68,8 +76,8 @@ function comparable(before: unknown, after: unknown, inError = false): [unknown,
   const instance = a.$ === 'instance';
   const error = a.$ === 'error';
   const old = new Map(instance ? (a.e ?? []).filter(isPublic) : (a.e ?? []));
-  // Details added to an error, however deep, break nobody.
-  const additionsIgnored = instance || error || inError;
+  // What the new release adds to a library object or an error, however deep, breaks nobody.
+  const additionsIgnored = instance || error || lenient;
   const next = new Map(additionsIgnored ? (b.e ?? []).filter(([key]) => old.has(key)) : b.e);
   for (const [key, value] of old) {
     if (!next.has(key)) {
@@ -77,7 +85,7 @@ function comparable(before: unknown, after: unknown, inError = false): [unknown,
       if (instance && b.p?.includes(key)) old.delete(key);
       continue;
     }
-    const [x, y] = comparable(value, next.get(key), inError || error);
+    const [x, y] = comparable(value, next.get(key), additionsIgnored);
     old.set(key, x);
     next.set(key, y);
   }

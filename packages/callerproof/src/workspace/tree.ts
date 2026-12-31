@@ -10,7 +10,7 @@ import {
   removeUntrusted,
   resolvesInside,
 } from '../util/safefs.js';
-import { readPackageJson } from './entries.js';
+import { type PackageJson, readPackageJson } from './entries.js';
 
 const MAX_PACKAGES = 20_000;
 
@@ -149,13 +149,13 @@ export async function findImports(
 }
 
 export function dependenciesDiffer(
-  a: Record<string, unknown> | undefined,
-  b: Record<string, unknown> | undefined,
+  a: PackageJson | undefined,
+  b: PackageJson | undefined,
 ): boolean {
-  const view = (pkg: Record<string, unknown> | undefined) =>
+  const view = (pkg: PackageJson | undefined) =>
     JSON.stringify(
-      ['dependencies', 'peerDependencies', 'optionalDependencies'].map((key) =>
-        Object.entries((pkg?.[key] as Record<string, string> | undefined) ?? {}).sort(),
+      (['dependencies', 'peerDependencies', 'optionalDependencies'] as const).map((key) =>
+        Object.entries(pkg?.[key] ?? {}).sort(),
       ),
     );
   return view(a) !== view(b);

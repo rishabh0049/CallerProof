@@ -1,6 +1,6 @@
 /** Turn test runner output into a status per test. */
 
-export type TestStatus = 'pass' | 'fail' | 'skip';
+import type { TestStatus } from '../domain/types.js';
 
 const SEPARATOR = ' › ';
 const MAX_TESTS = 20_000;

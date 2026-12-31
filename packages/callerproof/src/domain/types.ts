@@ -74,6 +74,17 @@ export interface Divergence {
   accepted?: { reason: string } | undefined;
 }
 
+export type TestStatus = 'pass' | 'fail' | 'skip';
+
+/** One run of a consumer's test command. */
+export interface TestRun {
+  exitCode: number | null;
+  timedOut: boolean;
+  format: 'tap' | 'jest-json' | 'exit-code';
+  results: Map<string, TestStatus>;
+  output: string;
+}
+
 export interface TestSummary {
   ran: boolean;
   format: 'tap' | 'jest-json' | 'exit-code';

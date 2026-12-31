@@ -1,7 +1,5 @@
 import { styleText } from 'node:util';
 import { describeCall, describeChange } from '../domain/format.js';
-import type { ConsumerVerdict, Run } from '../domain/types.js';
-import { clean, oneLine } from '../util/sanitize.js';
 import {
   acceptedChanges,
   candidateLabel,
@@ -12,7 +10,9 @@ import {
   plural,
   seconds,
   VERDICT_LABELS,
-} from './view.js';
+} from '../domain/summary.js';
+import type { ConsumerVerdict, Run } from '../domain/types.js';
+import { clean, oneLine } from '../util/sanitize.js';
 
 type Style = Parameters<typeof styleText>[0];
 

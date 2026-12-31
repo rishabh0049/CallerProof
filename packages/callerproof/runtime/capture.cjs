@@ -59,6 +59,7 @@ function createState() {
     refs: new WeakMap(), // library-created object -> id of the record that made it
     origins: new WeakMap(), // library-created object -> export path that made it
     returned: new WeakMap(), // returned function -> the recording one handed out
+    given: new WeakSet(), // functions the consumer passed in, which are its own
     unwrapped: new WeakMap(), // wrapper -> original
     wrapped: new WeakMap(), // original -> wrapper per export path
     patched: new WeakSet(),
@@ -117,9 +118,13 @@ function isModuleFile(file) {
 function callerLocation(config) {
   const lines = String(new Error().stack).split('\n').slice(1);
   for (const line of lines) {
-    const match = line.match(/\(?((?:file:\/\/)?\/[^():]+):(\d+):\d+\)?\s*$/);
+    // Inside Node itself, such as its module loader.
+    if (/(?:\(|\bat (?:async )?)node:[^():]*\/[^():]*:\d+:\d+/.test(line))
+      return { internal: true };
+    if (line.includes('(eval at ')) continue;
+    // A directory name may itself contain brackets, as route groups do.
+    const match = line.match(/(?:\(|\bat (?:async )?)((?:file:\/\/)?\/.+?):(\d+):\d+\)?\s*$/);
     if (!match) continue;
-    if (/\(node:|\bat node:/.test(line)) return { internal: true };
     const file = match[1].replace(/^file:\/\//, '');
     if (file.includes('/__callerproof__/') || file === __filename) continue;
     if (file.startsWith(`${config.libDir}/`)) return { internal: true };
@@ -132,18 +137,30 @@ function callerLocation(config) {
 const snapshotOf = (args) =>
   args.map((arg) => codec.canonical(codec.encode(arg, { mode: 'result' })));
 
-/**
- * Encode a call before it runs. Returns undefined when it must not be recorded.
- */
 /** What kind of call this is: option names and value types, without the values. */
 function shapeOf(value, depth) {
   if (value === null || typeof value !== 'object') return typeof value;
   if (depth >= 3) return 'deep';
   if (Array.isArray(value))
     return [...new Set(value.map((v) => JSON.stringify(shapeOf(v, depth + 1))))];
-  return Object.keys(value).map((k) => [k, shapeOf(value[k], depth + 1)]);
+  if (value.$ !== 'object') return String(value.$);
+  return value.e.map(([name, item]) => [name, shapeOf(item, depth + 1)]);
 }
 
+/** A function handed to the library may be handed back, and must come back unchanged. */
+function noteGiven(args) {
+  const { given } = state();
+  for (const arg of args) {
+    if (typeof arg === 'function') given.add(arg);
+    else if (arg !== null && typeof arg === 'object') {
+      for (const d of Object.values(Object.getOwnPropertyDescriptors(arg))) {
+        if (typeof d.value === 'function') given.add(d.value);
+      }
+    }
+  }
+}
+
+/** Encode a call before it runs. Returns undefined when it must not be recorded. */
 function prepare(config, call) {
   const s = state();
   const exportName = call.path.join('.') || '(default)';
@@ -169,7 +186,7 @@ function prepare(config, call) {
     // before the stack is read, which is the costly part.
     if (key !== undefined && s.seen.has(key) && !s.makers.has(key)) return undefined;
     const used = s.perExport.get(exportName) || 0;
-    const shape = codec.canonical([call.path, shapeOf(args, 0)]);
+    const shape = codec.canonical([call.path, args.map((arg) => shapeOf(arg, 0))]);
     if (
       used >= MAX_CALLS_PER_EXPORT &&
       (s.shapes.has(shape) || used >= MAX_CALLS_PER_EXPORT + MAX_NEW_SHAPES_PER_EXPORT)
@@ -261,13 +278,20 @@ function isClassLike(fn) {
 function follow(config, fn, pre) {
   const s = state();
   try {
-    if (pre.path.length >= 4 || s.unwrapped.has(fn) || isClassLike(fn)) return fn;
+    if (pre.path.length >= 4 || s.unwrapped.has(fn) || s.given.has(fn) || isClassLike(fn))
+      return fn;
     if (/\{\s*\[native code\]\s*\}$/.test(Function.prototype.toString.call(fn))) return fn;
     if (pre.key !== undefined) s.makers.add(pre.key);
     const known = s.returned.get(fn);
     if (known) return known;
     const path = [...pre.path, '()'];
     const proxy = new Proxy(fn, {
+      // A proxy would otherwise print as "[native code]".
+      get(target, property, receiver) {
+        if (property === 'toString' && !Object.hasOwn(target, 'toString'))
+          return () => Function.prototype.toString.call(target);
+        return Reflect.get(target, property, receiver);
+      },
       apply(target, thisArg, args) {
         const self = unwrap(thisArg);
         const realArgs = args.map(unwrap);
@@ -309,7 +333,10 @@ function patchOwnMethods(config, object, path) {
  * A factory may return instances of a class that is never exported.
  */
 function track(config, value, pre) {
-  if (pre && typeof value === 'function') return follow(config, value, pre);
+  if (typeof value === 'function') {
+    // Past the limits, the function still has to be the one handed out before.
+    return pre ? follow(config, value, pre) : (state().returned.get(value) ?? value);
+  }
   if (!pre || value === null || typeof value !== 'object') return value;
   const s = state();
   try {
@@ -335,6 +362,9 @@ function track(config, value, pre) {
 /** Run one call with recording around it. */
 function observe(config, call, invoke) {
   const s = state();
+  try {
+    noteGiven(call.args);
+  } catch {}
   const pre = prepare(config, call);
   let result;
   s.depth++;
@@ -477,7 +507,6 @@ function wrapFunction(config, fn, path, parent) {
       const realThis = unwrap(thisArg);
       const realArgs = args.map(unwrap);
       if (state().depth > 0) return Reflect.apply(target, realThis, realArgs);
-      // `import * as x` calls through a copy of the namespace, which holds the wrapper.
       const self =
         thisArg === undefined || thisArg === null || thisArg === globalThis
           ? 'none'

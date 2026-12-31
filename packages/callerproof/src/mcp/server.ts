@@ -10,7 +10,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { gatherContracts, verify } from '../app.js';
-import { type Loaded, libraryName, withContext } from '../cli/context.js';
+import { type Loaded, libraryName, withContext } from '../context.js';
 import { describeCall, describeOutcome, exportName } from '../domain/format.js';
 import { RUN_ID } from '../ledger/ledger.js';
 import { renderMarkdown } from '../report/markdown.js';

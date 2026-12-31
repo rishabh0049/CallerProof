@@ -1,24 +1,17 @@
+import type { TestRun, TestStatus } from '../domain/types.js';
 import type { Sandbox } from '../sandbox/sandbox.js';
 import { redact } from '../util/redact.js';
 import { readUntrusted, removeUntrusted } from '../util/safefs.js';
 import { clean } from '../util/sanitize.js';
-import { parseJestJson, parseTap, type TestStatus } from './report.js';
+import { parseJestJson, parseTap } from './report.js';
 
 export type ReportFormat = 'auto' | 'tap' | 'jest-json' | 'exit-code';
 export type Runner = 'node' | 'jest' | 'vitest' | 'mocha' | 'unknown';
 
 const REPORT_FILE = '.callerproof-report.json';
 
-export interface TestRun {
-  exitCode: number | null;
-  timedOut: boolean;
-  format: 'tap' | 'jest-json' | 'exit-code';
-  results: Map<string, TestStatus>;
-  output: string;
-}
-
 /** What the command runs, looking through `npm test` and `npm run`. */
-export function scriptText(command: readonly string[], scripts: Record<string, string>): string {
+function scriptText(command: readonly string[], scripts: Record<string, string>): string {
   if (command[0] === 'npm') {
     const script = command[1] === 'test' ? 'test' : command[1] === 'run' ? command[2] : undefined;
     if (script) return scripts[script] ?? '';

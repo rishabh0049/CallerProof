@@ -5,8 +5,8 @@ import type { ConsumerConfig } from '../config/config.js';
 import { mergeRecords } from '../domain/records.js';
 import { captureLineSchema, entryBelongsTo } from '../domain/schema.js';
 import { failed } from '../domain/test-compare.js';
-import type { CallRecord, CaptureSummary } from '../domain/types.js';
-import { runTests, type TestRun } from '../runner/run-tests.js';
+import type { CallRecord, CaptureSummary, TestRun } from '../domain/types.js';
+import { runTests } from '../runner/run-tests.js';
 import { containsSecret } from '../util/redact.js';
 import { cloneTree, listUntrusted, readUntrusted, removeTree } from '../util/safefs.js';
 import { instrumentTree, OUTPUT_DIR } from '../workspace/instrument.js';
@@ -29,7 +29,7 @@ const emptySummary = (status: CaptureSummary['status'], reason?: string): Captur
 });
 
 /** The recorder must be invisible: the same tests have to pass with it in place. */
-export function disturbed(baseline: readonly TestRun[], instrumented: TestRun): boolean {
+function disturbed(baseline: readonly TestRun[], instrumented: TestRun): boolean {
   if (baseline.every((run) => !failed(run)) && failed(instrumented)) return true;
   const reference = baseline[0];
   if (!reference) return false;
@@ -119,7 +119,9 @@ export async function captureUsage(input: {
     }
     const { records, skipped, loaded } = await readCapture(tree, library);
     if (!loaded) return { records: [], summary: emptySummary('not_exercised') };
-    const merged = redactSafely(mergeRecords(records));
+    const all = mergeRecords(records);
+    const merged = redactSafely(all);
+    if (merged.length < all.length) skipped.holds_a_credential = all.length - merged.length;
     const exports: Record<string, number> = {};
     for (const record of merged) {
       const name = record.path.join('.') || '(default)';

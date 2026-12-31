@@ -3,7 +3,6 @@
 export { CHANGE_LABELS } from '../domain/compare.js';
 export { describeCall, describeChange, describeOutcome, exportName } from '../domain/format.js';
 export { PACKAGE_NAME } from '../domain/schema.js';
-export type * from '../domain/types.js';
 export {
   type AcceptedGroup,
   acceptedChanges,
@@ -15,7 +14,8 @@ export {
   plural,
   seconds,
   VERDICT_LABELS,
-} from '../report/view.js';
+} from '../domain/summary.js';
+export type * from '../domain/types.js';
 export { clean } from '../util/sanitize.js';
 export { FileLedger } from './file.js';
 export { type Ledger, RUN_ID, type RunSummary } from './ledger.js';

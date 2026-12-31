@@ -2,12 +2,12 @@
 
 import { access } from 'node:fs/promises';
 import path from 'node:path';
-import { type AppContext, openLedger, openMemory } from '../app.js';
-import { CONFIG_FILE, type Config, loadConfig, parseConfig } from '../config/config.js';
-import type { Memory } from '../memory/memory.js';
-import { CallerProofError, errorMessage } from '../util/errors.js';
-import { log } from '../util/log.js';
-import { readPackageJson } from '../workspace/entries.js';
+import { type AppContext, openLedger, openMemory } from './app.js';
+import { CONFIG_FILE, type Config, loadConfig, parseConfig } from './config/config.js';
+import type { Memory } from './memory/memory.js';
+import { CallerProofError, errorMessage } from './util/errors.js';
+import { log } from './util/log.js';
+import { readPackageJson } from './workspace/entries.js';
 
 export interface Loaded {
   config: Config;

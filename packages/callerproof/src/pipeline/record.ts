@@ -97,11 +97,11 @@ export async function runRecord(
           : captured.summary.reason;
       throw new CallerProofError(`Nothing was recorded: ${why}`);
     }
-    const first_ = await replay(session, harness, captured.records);
-    const second = await replay(session, harness, captured.records);
+    const once = await replay(session, harness, captured.records);
+    const again = await replay(session, harness, captured.records);
     const faithful = captured.records.filter((record) => {
-      const a = first_.results.get(record.id);
-      const b = second.results.get(record.id);
+      const a = once.results.get(record.id);
+      const b = again.results.get(record.id);
       return (
         a && b && fingerprint(a) === fingerprint(record) && fingerprint(b) === fingerprint(record)
       );

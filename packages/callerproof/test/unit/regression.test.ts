@@ -29,10 +29,7 @@ describe('which recorded usage counts', () => {
   const newer = contract({ recordedAt: '2026-02-01T00:00:00Z' });
 
   it('keeps the local calls a newer shared record leaves out', async () => {
-    const warnings: string[] = [];
-    const chosen = await gatherContracts(sources([local], [newer]), 'lib', [], warnings);
-    expect(chosen).toEqual([local, newer]);
-    expect(warnings[0]).toContain('shared record of web');
+    expect(await gatherContracts(sources([local], [newer]), 'lib')).toEqual([local]);
   });
 
   it('keeps them when the shared record swaps them for harmless ones', async () => {
@@ -43,12 +40,12 @@ describe('which recorded usage counts', () => {
     expect(await gatherContracts(sources([local], [swapped]), 'lib')).toContain(local);
   });
 
-  it('takes a newer record that covers every local call', async () => {
+  it('checks a fuller shared record beside the local one, never in its place', async () => {
     const fuller = contract({
       calls: [...two, call({ id: 'a:3', args: [3] })],
       recordedAt: '2026-02-01T00:00:00Z',
     });
-    expect(await gatherContracts(sources([local], [fuller]), 'lib')).toEqual([fuller]);
+    expect(await gatherContracts(sources([local], [fuller]), 'lib')).toEqual([local, fuller]);
   });
 
   it('refuses entries that import() would read as leaving the library', () => {

@@ -16,8 +16,7 @@ export interface TraceStep {
 export interface Memory {
   readonly name: string;
   publishContract(contract: Contract): Promise<boolean>;
-  /** The newest contract of each consumer. */
-  /** `unreadable` collects consumers whose shared record could not be read at all. */
+  /** The newest contract of each consumer. `unreadable` collects those that cannot be read. */
   listContracts(library: string, unreadable?: string[]): Promise<Contract[]>;
   /** Explanations already worked out, keyed by the signature of the change. */
   findExplanations(library: string): Promise<Map<string, Explanation>>;

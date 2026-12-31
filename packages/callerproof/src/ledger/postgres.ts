@@ -142,10 +142,10 @@ export class PostgresLedger implements Ledger {
     });
   }
 
-  async listContracts(library?: string): Promise<Contract[]> {
+  async listContracts(library?: string, unreadable: string[] = []): Promise<Contract[]> {
     await this.migrate();
-    const { rows } = await this.pool.query<{ document: string }>(
-      `SELECT document FROM callerproof_contracts
+    const { rows } = await this.pool.query<{ consumer: string; document: string }>(
+      `SELECT consumer, document FROM callerproof_contracts
        WHERE $1::text IS NULL OR library = $1
        ORDER BY library, consumer`,
       [library ?? null],
@@ -155,6 +155,7 @@ export class PostgresLedger implements Ledger {
         return [parseContract(JSON.parse(row.document))];
       } catch (error) {
         log.warn('listContracts', 'Ignoring an invalid contract', { error: errorMessage(error) });
+        unreadable.push(row.consumer);
         return [];
       }
     });

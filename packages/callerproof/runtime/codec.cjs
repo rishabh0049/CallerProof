@@ -68,7 +68,8 @@ function digest(text) {
 function encode(value, options = {}) {
   const lossy = options.mode === 'result';
   const refOf = options.refOf || (() => undefined);
-  const seen = new Set();
+  // Shared with encodeError, or an error that refers to itself would never end.
+  const seen = options.seen || new Set();
   let nodes = 0;
   let cut = false;
 
@@ -152,7 +153,7 @@ function encode(value, options = {}) {
     }
     if (tag === 'URL') return { $: 'url', v: String(v.href) };
     if (tag === 'URLSearchParams') return { $: 'searchparams', v: String(v) };
-    if (tag === 'Error' || v instanceof Error) return encodeError(v);
+    if (tag === 'Error' || v instanceof Error) return encodeError(v, seen);
     if (tag === 'Promise' || typeof v.then === 'function')
       return fail('promise', { $: 'opaque', kind: 'thenable' });
     if (isPlainObject(v)) return plain(v, depth);
@@ -219,7 +220,10 @@ function encode(value, options = {}) {
   }
 }
 
-function encodeError(error) {
+/** Properties of an error that differ from one run to the next. */
+const PER_RUN = /time|stamp|duration|elapsed|trace|request_?id|correlation|^(id|at|date)$/i;
+
+function encodeError(error, seen = new Set([error])) {
   if (error === null || typeof error !== 'object') {
     return { $: 'thrown', v: encode(error, { mode: 'result' }) };
   }
@@ -235,12 +239,14 @@ function encodeError(error) {
   if (typeof status === 'number') out.status = status;
   // Libraries report what went wrong in properties of their own, such as "details".
   const own = Object.keys(error).filter(
-    (key) => !['name', 'message', 'code', 'status', 'statusCode', 'stack', 'cause'].includes(key),
+    (key) =>
+      !['name', 'message', 'code', 'status', 'statusCode', 'stack', 'cause'].includes(key) &&
+      !PER_RUN.test(key),
   );
   const extra = [];
   for (const key of own.sort().slice(0, 20)) {
     const d = Object.getOwnPropertyDescriptor(error, key);
-    if (d && 'value' in d) extra.push([key, encode(d.value, { mode: 'result' })]);
+    if (d && 'value' in d) extra.push([key, encode(d.value, { mode: 'result', seen })]);
   }
   if (extra.length) out.e = extra;
   return out;

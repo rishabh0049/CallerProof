@@ -12,16 +12,22 @@ import { describe, expect, it } from 'vitest';
 import { gatherContracts, provenFacts, traceSteps } from '../../src/app.js';
 import { init } from '../../src/cli/init.js';
 import { jsonSchema, loadConfig } from '../../src/config/config.js';
-import { applyAccepted, loadAccepted, saveAccepted } from '../../src/domain/accept.js';
+import {
+  type Accepted,
+  applyAccepted,
+  loadAccepted,
+  saveAccepted,
+  updateAccepted,
+} from '../../src/domain/accept.js';
 import { makeDivergence } from '../../src/domain/compare.js';
 import { describeChange } from '../../src/domain/format.js';
+import { groupChanges, headline, memorySummary } from '../../src/domain/summary.js';
 import type { ConsumerResult } from '../../src/domain/types.js';
 import { runVerdict } from '../../src/domain/verdict.js';
 import { FileLedger } from '../../src/ledger/file.js';
 import { missingTests } from '../../src/pipeline/check.js';
 import { renderMarkdown } from '../../src/report/markdown.js';
 import { renderTerminal } from '../../src/report/terminal.js';
-import { groupChanges, headline, memorySummary } from '../../src/report/view.js';
 import { CallerProofError } from '../../src/util/errors.js';
 import { call, contract, divergence, run } from './helpers.js';
 
@@ -93,6 +99,25 @@ describe('accepted changes', () => {
     const dir = scratch();
     writeFileSync(path.join(dir, 'callerproof.accepted.json'), '{"accepted":[{"id":"x"}]}');
     await expect(loadAccepted(dir)).rejects.toThrow('Invalid callerproof.accepted.json');
+  });
+});
+
+describe('accepting at the same time', () => {
+  const add = (id: string) => (current: Accepted[]) => [...current, { id, reason: 'intended' }];
+
+  it('loses nothing', async () => {
+    const dir = scratch();
+    const ids = Array.from({ length: 8 }, (_, i) => String(i).padStart(16, '0'));
+    await Promise.all(ids.map((id) => updateAccepted(dir, add(id))));
+    expect((await loadAccepted(dir)).map((item) => item.id).sort()).toEqual(ids);
+  });
+
+  it('never takes a lock another command holds', { timeout: 30_000 }, async () => {
+    const dir = scratch();
+    const lock = path.join(dir, 'callerproof.accepted.json.lock');
+    writeFileSync(lock, '');
+    await expect(updateAccepted(dir, add('0'.repeat(16)))).rejects.toThrow('held by another');
+    expect(existsSync(lock)).toBe(true);
   });
 });
 

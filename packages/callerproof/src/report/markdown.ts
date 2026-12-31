@@ -4,9 +4,6 @@
  */
 
 import { describeCall, describeChange } from '../domain/format.js';
-import type { ConsumerResult, Run } from '../domain/types.js';
-import { VERDICT_RANK } from '../domain/verdict.js';
-import { mdBlock, mdCell, mdCode, mdText } from '../util/sanitize.js';
 import {
   acceptedChanges,
   type ChangeGroup,
@@ -17,7 +14,10 @@ import {
   memorySummary,
   plural,
   VERDICT_LABELS,
-} from './view.js';
+} from '../domain/summary.js';
+import type { ConsumerResult, Run } from '../domain/types.js';
+import { VERDICT_RANK } from '../domain/verdict.js';
+import { mdBlock, mdCell, mdCode, mdText } from '../util/sanitize.js';
 
 /** GitHub rejects comments over 65536 characters. */
 const LIMIT = 60_000;
@@ -30,7 +30,7 @@ const MAX_OUTPUTS = 3;
 const OUTPUT_LINES = 40;
 const OUTPUT_CHARS = 3000;
 
-export const COMMENT_MARKER = '<!-- callerproof-report -->';
+const COMMENT_MARKER = '<!-- callerproof-report -->';
 
 function section(group: ChangeGroup, withRepro: boolean): string {
   const [example] = group.calls;

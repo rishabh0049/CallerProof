@@ -84,7 +84,7 @@ export function resolveExports(
   if (Object.hasOwn(map, subpath) && !subpath.includes('*')) {
     return resolveTarget(map[subpath], conditions);
   }
-  let best: { key: string; match: string } | undefined;
+  let best: { key: string; star: number; match: string } | undefined;
   for (const key of Object.keys(map)) {
     const star = key.indexOf('*');
     if (star === -1) continue;
@@ -93,8 +93,9 @@ export function resolveExports(
     if (!subpath.startsWith(prefix) || !subpath.endsWith(suffix) || subpath.length < key.length) {
       continue;
     }
-    if (!best || key.indexOf('*') > best.key.indexOf('*')) {
-      best = { key, match: subpath.slice(star, subpath.length - suffix.length) };
+    // As Node orders them: the longer prefix wins, then the longer pattern.
+    if (!best || star > best.star || (star === best.star && key.length > best.key.length)) {
+      best = { key, star, match: subpath.slice(star, subpath.length - suffix.length) };
     }
   }
   if (!best) return undefined;

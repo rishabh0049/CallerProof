@@ -1,7 +1,7 @@
-/** Facts both renderers need, computed once. */
+/** Facts about a run that every consumer of it needs, computed once. */
 
-import { CHANGE_LABELS } from '../domain/compare.js';
-import type { ConsumerVerdict, Divergence, Explanation, Run } from '../domain/types.js';
+import { CHANGE_LABELS } from './compare.js';
+import type { ConsumerVerdict, Divergence, Explanation, Run } from './types.js';
 
 export const VERDICT_LABELS: Record<ConsumerVerdict, string> = {
   broken: 'Broken',

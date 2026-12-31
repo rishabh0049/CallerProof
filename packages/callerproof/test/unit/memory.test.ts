@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { groupChanges } from '../../src/domain/summary.js';
 import { investigate, parseAnswer, signature } from '../../src/investigator/investigate.js';
 import type { ModelClient } from '../../src/investigator/model.js';
 import { parseReply } from '../../src/memory/mcp.js';
 import { MekoMemory } from '../../src/memory/meko.js';
-import { groupChanges } from '../../src/report/view.js';
 import { FakeMeko } from './fake-meko.js';
 import { call, contract, run } from './helpers.js';
 
